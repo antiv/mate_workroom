@@ -1,17 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_webview_window/desktop_webview_window.dart' as dww;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_windows/webview_windows.dart' as win_wv;
 
 import '../../core/theme/mate_theme.dart';
 import '../local_tools/code_executor_service.dart';
 import '../local_tools/document_text_extractor.dart';
-import 'embedded_browser_panel.dart';
 import 'syntax_highlighter.dart';
 
 class DocumentPreviewRequest {
@@ -70,6 +72,10 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
   final _editorController = SyntaxHighlightController();
   final _editorScrollController = ScrollController();
   WebViewController? _htmlPreviewController;
+  win_wv.WebviewController? _winHtmlController;
+  bool _winHtmlReady = false;
+  String? _latestHtmlSource;
+  dww.Webview? _linuxHtmlPreview;
 
   bool get _canRunFile =>
       widget.request.filePath != null &&
@@ -158,6 +164,8 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
   void dispose() {
     _editorController.dispose();
     _editorScrollController.dispose();
+    _winHtmlController?.dispose();
+    _linuxHtmlPreview?.close();
     super.dispose();
   }
 
@@ -307,11 +315,62 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
   }
 
   void _prepareHtmlPreview(String html) {
-    if (!EmbeddedBrowserPanel.isSupported) return;
+    _latestHtmlSource = html;
+    if (Platform.isWindows) {
+      unawaited(_loadWindowsHtml(html));
+      return;
+    }
+    if (Platform.isLinux) {
+      unawaited(_openLinuxHtmlPreview(html));
+      return;
+    }
+    if (!Platform.isMacOS && !Platform.isIOS && !Platform.isAndroid) return;
     final ctrl = _htmlPreviewController ??
         (WebViewController()..setJavaScriptMode(JavaScriptMode.unrestricted));
     ctrl.loadHtmlString(html);
     _htmlPreviewController = ctrl;
+  }
+
+  Future<void> _loadWindowsHtml(String html) async {
+    try {
+      if (_winHtmlController == null) {
+        final ctrl = win_wv.WebviewController();
+        _winHtmlController = ctrl;
+        await ctrl.initialize();
+        if (mounted) setState(() => _winHtmlReady = true);
+      }
+      await _winHtmlController?.loadStringContent(html);
+    } catch (_) {}
+  }
+
+  Future<void> _openLinuxHtmlPreview(String html) async {
+    try {
+      final tmpFile = File(
+        p.join(
+          Directory.systemTemp.path,
+          'mate_preview_${DateTime.now().millisecondsSinceEpoch}.html',
+        ),
+      );
+      await tmpFile.writeAsString(html, flush: true);
+      if (_linuxHtmlPreview == null) {
+        final wv = await dww.WebviewWindow.create(
+          configuration: dww.CreateConfiguration(
+            windowWidth: 960,
+            windowHeight: 700,
+            title: 'Preview · ${widget.request.title}',
+          ),
+        );
+        wv.onClose.whenComplete(() {
+          if (mounted) {
+            setState(() => _linuxHtmlPreview = null);
+          } else {
+            _linuxHtmlPreview = null;
+          }
+        });
+        _linuxHtmlPreview = wv;
+      }
+      _linuxHtmlPreview!.launch(tmpFile.uri.toString());
+    } catch (_) {}
   }
 
   Future<void> _saveEdits() async {
@@ -693,9 +752,45 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
       return _buildCodeEditor(context);
     }
 
-    if ((_format == 'html' || _format == 'htm' || _format == 'svg') &&
-        _htmlPreviewController != null) {
-      return WebViewWidget(controller: _htmlPreviewController!);
+    if (_format == 'html' || _format == 'htm' || _format == 'svg') {
+      if (Platform.isWindows) {
+        if (_winHtmlReady && _winHtmlController != null) {
+          return win_wv.Webview(_winHtmlController!);
+        }
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (Platform.isLinux) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.web_rounded, size: 40, color: mate.accent),
+                const SizedBox(height: 12),
+                Text(
+                  'HTML / SVG Live Preview (WebKitGTK)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: mate.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _latestHtmlSource == null
+                      ? null
+                      : () => _openLinuxHtmlPreview(_latestHtmlSource!),
+                  icon: const Icon(Icons.open_in_browser_rounded, size: 17),
+                  label: const Text('Open Live Preview Window'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      if (_htmlPreviewController != null) {
+        return WebViewWidget(controller: _htmlPreviewController!);
+      }
     }
 
     if (_format == 'md' || _format == 'markdown') {
