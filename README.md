@@ -1,6 +1,26 @@
 # MATE Workroom
 
-Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS, Android) client for **MATE 2.3+** servers, built with Flutter.
+[![Release](https://img.shields.io/github/v/release/antiv/mate_workroom?style=flat-square&color=3b82f6)](https://github.com/antiv/mate_workroom/releases)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2ea44f?style=flat-square)](https://github.com/antiv/mate_workroom/releases)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
+
+Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS, Android) client for **MATE 2.3+** AI Agent servers, built with Flutter.
+
+---
+
+## Screenshots
+
+### Multi-Agent Chat, Sub-Agent Handoffs & Local Tools (Dark Theme)
+![MATE Workroom Chat](docs/screenshots/chat-dark.png)
+
+### Split-Screen Code Editor, Syntax Highlighting & Local Run
+![MATE Workroom Split Code Editor](docs/screenshots/code-editor-dark.png)
+
+### Multi-Server Sign-In (Light Theme)
+![MATE Workroom Connect Screen](docs/screenshots/connect-light.png)
+
+---
 
 ## Features
 
@@ -20,7 +40,7 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
 - **Document Preview, Code Editor & Embedded Browser**
   - Resizable split panels with visual PDFKit pages, DOCX, XLSX/CSV DataTable, PPTX slides, Markdown, images, and a syntax-highlighted **Code Editor** with `⌘S` save and **Run ▶**.
   - **Live HTML / SVG Preview** for both local files and fenced chat code blocks.
-  - Built-in **Embedded Browser** (`WKWebView` on macOS/iOS/Android) with URL bar, navigation controls, and "Send URL to chat".
+  - Built-in **Embedded Browser** across all desktop platforms (`WKWebView` on macOS, Microsoft Edge WebView2 on Windows, WebKitGTK on Linux) with URL bar, navigation controls, and "Send URL to chat".
 - **Human-in-the-Loop Approvals & Desktop Integration**
   - Inline approval cards, **Approvals Inbox** with live `expires_at` countdowns, background notifications poller, and **System Tray** Quick-Approve/Reject menu.
   - Native macOS global hotkey (**`⌥Space`**) to summon or hide the app from anywhere.
@@ -29,6 +49,15 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
 ## Showcase Agent Template
 
 A ready-to-import multi-agent template for MATE 2.3+ is included in [`docs/mate-desktop-showcase.json`](docs/mate-desktop-showcase.json) (see [`docs/mate-desktop-showcase.md`](docs/mate-desktop-showcase.md) for setup and demo prompts). Any agent named `mate_desktop_showcase*` is automatically pre-selected when connecting to a server for the first time.
+
+## Releases & CI/CD
+
+Pre-built binaries are published on the [GitHub Releases](https://github.com/antiv/mate_workroom/releases) page:
+- **macOS** (`MATE-Workroom-macos.dmg`) — signed & Apple notarized
+- **Windows** (`MATE-Workroom-windows-x64.zip`) — portable x64 bundle (extract & run `mate_desktop.exe`)
+- **Linux** (`MATE-Workroom-linux-x64.tar.gz`) — x64 bundle with Ayatana AppIndicator libs included
+
+Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs `flutter analyze` and `flutter test`, builds all three platforms, signs & notarizes macOS, and publishes the GitHub Release automatically.
 
 ## Development
 
@@ -46,18 +75,8 @@ fvm flutter test
 fvm flutter run -d macos
 ```
 
-## Releases & CI/CD
-
-Pre-built binaries are published on the [GitHub Releases](https://github.com/antiv/mate_workroom/releases) page:
-- **macOS** (`MATE-Workroom-macos.dmg`)
-- **Windows** (`MATE-Workroom-windows-x64.zip`)
-- **Linux** (`MATE-Workroom-linux-x64.tar.gz`)
-
-> **macOS note (unsigned builds):** If macOS Gatekeeper blocks the first launch, open **System Settings → Privacy & Security → Open Anyway**, or run:
-> ```bash
-> xattr -cr "/Applications/MATE Workroom.app"
-> ```
-
-Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs `flutter analyze` and `flutter test`, builds all three platforms, signs & notarizes macOS when Apple secrets are configured, and publishes the GitHub Release automatically.
-
 See [`docs/packaging.md`](docs/packaging.md) and [`docs/roadmap.md`](docs/roadmap.md) for packaging details and architecture notes.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE) — the same license as MATE.
