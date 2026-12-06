@@ -35,8 +35,7 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build macos --release
-      - name: Codesign & Notarize (when Apple secrets are configured)
-        if: ${{ env.APPLE_CERTIFICATE_P12 != '' }}
+      - name: Package DMG (and Codesign & Notarize when Apple secrets are configured)
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -45,20 +44,41 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > cert.p12
-          security create-keychain -p ci build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p ci build.keychain
-          security import cert.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci build.keychain
-          codesign --deep --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-            build/macos/Build/Products/Release/mate_desktop.app
-      - name: Package DMG
-        run: |
-          mkdir -p dist
+          rm -rf /tmp/mate_dmg_stage
+          mkdir -p /tmp/mate_dmg_stage dist
+          cp -R build/macos/Build/Products/Release/mate_desktop.app "/tmp/mate_dmg_stage/MATE Desktop.app"
+          ln -s /Applications /tmp/mate_dmg_stage/Applications
+
+          if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "$APPLE_CERTIFICATE_P12" | base64 --decode > cert.p12
+            security create-keychain -p ci build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p ci build.keychain
+            security import cert.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci build.keychain
+            codesign --deep --force --options runtime --timestamp \
+              --entitlements macos/Runner/Release.entitlements \
+              --sign "$APPLE_SIGNING_IDENTITY" \
+              "/tmp/mate_dmg_stage/MATE Desktop.app"
+          fi
+
           hdiutil create -volname "MATE Desktop" \
-            -srcfolder build/macos/Build/Products/Release/mate_desktop.app \
+            -srcfolder /tmp/mate_dmg_stage \
             -ov -format UDZO dist/MATE-Desktop-macos.dmg
+
+          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" dist/MATE-Desktop-macos.dmg
+          fi
+
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            xcrun notarytool submit dist/MATE-Desktop-macos.dmg \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple dist/MATE-Desktop-macos.dmg
+          fi
+          rm -rf /tmp/mate_dmg_stage cert.p12
       - uses: actions/upload-artifact@v4
         with:
           name: mate-desktop-macos-dmg
