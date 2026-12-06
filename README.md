@@ -48,7 +48,7 @@ fvm flutter run -d macos
 
 ## Releases & CI/CD
 
-Pre-built binaries are published on the [GitHub Releases](https://github.com/antiv/mate_desktop/releases) page:
+Pre-built binaries are published on the [GitHub Releases](https://github.com/antiv/mate_workroom/releases) page:
 - **macOS** (`MATE-Workroom-macos.dmg`)
 - **Windows** (`MATE-Workroom-windows-x64.zip`)
 - **Linux** (`MATE-Workroom-linux-x64.tar.gz`)
