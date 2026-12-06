@@ -1,0 +1,11 @@
+display_name: MATE Desktop
+icon: assets/icons/mate_icon.png
+keywords:
+  - MATE
+  - AI
+  - Agents
+generic_name: MATE Desktop Client
+categories:
+  - Utility
+  - Network
+startup_notify: true

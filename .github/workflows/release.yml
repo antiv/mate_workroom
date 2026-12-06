@@ -1,0 +1,109 @@
+name: Release MATE Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+  build-macos:
+    name: Build macOS DMG
+    needs: test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Codesign & Notarize (when Apple secrets are configured)
+        if: ${{ env.APPLE_CERTIFICATE_P12 != '' }}
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci build.keychain
+          codesign --deep --force --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
+            build/macos/Build/Products/Release/mate_desktop.app
+      - name: Package DMG
+        run: |
+          mkdir -p dist
+          hdiutil create -volname "MATE Desktop" \
+            -srcfolder build/macos/Build/Products/Release/mate_desktop.app \
+            -ov -format UDZO dist/MATE-Desktop-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mate-desktop-macos-dmg
+          path: dist/MATE-Desktop-macos.dmg
+
+  build-windows:
+    name: Build Windows ZIP
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Archive Windows build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/MATE-Desktop-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mate-desktop-windows-zip
+          path: dist/MATE-Desktop-windows-x64.zip
+
+  build-linux:
+    name: Build Linux Bundle
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libayatana-appindicator3-dev libsecret-1-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Archive Linux build
+        run: |
+          mkdir -p dist
+          tar -czf dist/MATE-Desktop-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mate-desktop-linux-tar
+          path: dist/MATE-Desktop-linux-x64.tar.gz
