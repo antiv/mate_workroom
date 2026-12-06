@@ -60,7 +60,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('MATE Desktop'), findsOneWidget);
+    expect(find.text('MATE Workroom'), findsOneWidget);
     expect(find.text('Sign in via Browser'), findsOneWidget);
     expect(find.text('System'), findsOneWidget);
 

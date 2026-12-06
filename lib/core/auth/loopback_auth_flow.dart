@@ -34,7 +34,7 @@ class LoopbackAuthFlow {
   String get defaultDeviceName {
     final host = Platform.localHostname.trim();
     final os = Platform.operatingSystem;
-    final raw = host.isNotEmpty ? 'MATE Desktop ($host)' : 'MATE Desktop ($os)';
+    final raw = host.isNotEmpty ? 'MATE Workroom ($host)' : 'MATE Workroom ($os)';
     return raw.length > 100 ? raw.substring(0, 100) : raw;
   }
 
@@ -81,9 +81,9 @@ class LoopbackAuthFlow {
       if (error != null && error.isNotEmpty) {
         await _respondHtml(
           request.response,
-          title: 'MATE Desktop — Sign-in cancelled',
+          title: 'MATE Workroom — Sign-in cancelled',
           heading: 'Sign-in was not completed',
-          body: 'You can close this tab and return to MATE Desktop.',
+          body: 'You can close this tab and return to MATE Workroom.',
           isError: true,
         );
         if (!callbackCompleter.isCompleted) {
@@ -95,7 +95,7 @@ class LoopbackAuthFlow {
       if (returnedState != pkce.state) {
         await _respondHtml(
           request.response,
-          title: 'MATE Desktop — Invalid state',
+          title: 'MATE Workroom — Invalid state',
           heading: 'Sign-in verification failed',
           body: 'The state parameter did not match. Please try signing in again.',
           isError: true,
@@ -113,8 +113,8 @@ class LoopbackAuthFlow {
 
       await _respondHtml(
         request.response,
-        title: 'MATE Desktop — Signed in',
-        heading: 'Signed in to MATE Desktop',
+        title: 'MATE Workroom — Signed in',
+        heading: 'Signed in to MATE Workroom',
         body: 'You can close this browser tab and return to the app.',
       );
       if (!callbackCompleter.isCompleted) {

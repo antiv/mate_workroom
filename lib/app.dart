@@ -15,7 +15,7 @@ class MateDesktopApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(
-      title: 'MATE Desktop',
+      title: 'MATE Workroom',
       debugShowCheckedModeBanner: false,
       theme: MateTheme.light(),
       darkTheme: MateTheme.dark(),

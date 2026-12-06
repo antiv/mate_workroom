@@ -1,10 +1,10 @@
-display_name: MATE Desktop
+display_name: MATE Workroom
 icon: assets/icons/mate_icon.png
 keywords:
   - MATE
   - AI
   - Agents
-generic_name: MATE Desktop Client
+generic_name: MATE Workroom Client
 categories:
   - Utility
   - Network

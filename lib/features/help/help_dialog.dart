@@ -81,8 +81,8 @@ class _HelpDialogState extends State<_HelpDialog> {
                       children: [
                         Text(
                           widget.isFirstRun
-                              ? 'Welcome to MATE Desktop'
-                              : 'MATE Desktop Help & Guide',
+                              ? 'Welcome to MATE Workroom'
+                              : 'MATE Workroom Help & Guide',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: mate.textPrimary,
@@ -202,7 +202,7 @@ class _HelpDialogState extends State<_HelpDialog> {
         icon: Icons.verified_user_outlined,
         title: '5. Human-in-the-Loop Approvals & System Tray',
         body:
-            'Approve or reject sensitive tool calls inline in chat, in the Approvals Inbox (with live expiration countdowns), or directly from the System Tray menu. Press ⌥Space on macOS to summon or hide MATE Desktop anytime.',
+            'Approve or reject sensitive tool calls inline in chat, in the Approvals Inbox (with live expiration countdowns), or directly from the System Tray menu. Press ⌥Space on macOS to summon or hide MATE Workroom anytime.',
       ),
     ];
 
@@ -268,7 +268,7 @@ class _HelpDialogState extends State<_HelpDialog> {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
     final shortcuts = [
-      (key: isMac ? '⌥ Space' : 'Tray icon', desc: 'Summon or hide MATE Desktop globally'),
+      (key: isMac ? '⌥ Space' : 'Tray icon', desc: 'Summon or hide MATE Workroom globally'),
       (key: '${mod}K', desc: 'Open Command Palette (agents, sessions & messages)'),
       (key: '${mod}N', desc: 'Start a new conversation'),
       (key: '${mod}B', desc: 'Toggle left sidebar'),

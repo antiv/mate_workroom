@@ -201,7 +201,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Center(
                 child: Text(
-                  'MATE Desktop v$kAppVersion',
+                  'MATE Workroom v$kAppVersion',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: mate.textTertiary,
                   ),

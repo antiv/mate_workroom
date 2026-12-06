@@ -140,7 +140,7 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 
-  /// Registers Option+Space (⌥Space) globally to summon or hide MATE Desktop.
+  /// Registers Option+Space (⌥Space) globally to summon or hide MATE Workroom.
   private func registerGlobalHotKey() {
     var eventType = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard),

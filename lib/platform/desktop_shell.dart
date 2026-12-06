@@ -39,7 +39,7 @@ class DesktopShell with WindowListener, TrayListener {
           : defaultSize,
       minimumSize: minSize,
       center: savedBounds == null,
-      title: 'MATE Desktop',
+      title: 'MATE Workroom',
     );
 
     await windowManager.waitUntilReadyToShow(options, () async {
@@ -81,15 +81,15 @@ class DesktopShell with WindowListener, TrayListener {
           )
           .timeout(const Duration(seconds: 3));
       await trayManager
-          .setToolTip('MATE Desktop')
+          .setToolTip('MATE Workroom')
           .timeout(const Duration(seconds: 2));
       await trayManager
           .setContextMenu(
             Menu(
               items: [
-                MenuItem(key: 'show', label: 'Show MATE Desktop'),
+                MenuItem(key: 'show', label: 'Show MATE Workroom'),
                 MenuItem.separator(),
-                MenuItem(key: 'quit', label: 'Quit MATE Desktop'),
+                MenuItem(key: 'quit', label: 'Quit MATE Workroom'),
               ],
             ),
           )
@@ -119,7 +119,7 @@ class DesktopShell with WindowListener, TrayListener {
   }) async {
     try {
       final items = <MenuItem>[
-        MenuItem(key: 'show', label: 'Show MATE Desktop'),
+        MenuItem(key: 'show', label: 'Show MATE Workroom'),
       ];
       if (pending.isNotEmpty) {
         items.add(MenuItem.separator());
@@ -162,13 +162,13 @@ class DesktopShell with WindowListener, TrayListener {
         }
       }
       items.add(MenuItem.separator());
-      items.add(MenuItem(key: 'quit', label: 'Quit MATE Desktop'));
+      items.add(MenuItem(key: 'quit', label: 'Quit MATE Workroom'));
 
       await trayManager
           .setToolTip(
             pending.isEmpty
-                ? 'MATE Desktop'
-                : 'MATE Desktop (${pending.length} pending)',
+                ? 'MATE Workroom'
+                : 'MATE Workroom (${pending.length} pending)',
           )
           .timeout(const Duration(seconds: 2));
       await trayManager

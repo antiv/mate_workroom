@@ -138,7 +138,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'MATE Desktop',
+                                  'MATE Workroom',
                                   style: theme.textTheme.titleLarge?.copyWith(
                                     fontWeight: FontWeight.w700,
                                     color: mate.textPrimary,

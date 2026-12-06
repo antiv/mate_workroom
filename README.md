@@ -1,4 +1,4 @@
-# MATE Desktop
+# MATE Workroom
 
 Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS, Android) client for **MATE 2.3+** servers, built with Flutter.
 
@@ -49,13 +49,13 @@ fvm flutter run -d macos
 ## Releases & CI/CD
 
 Pre-built binaries are published on the [GitHub Releases](https://github.com/antiv/mate_desktop/releases) page:
-- **macOS** (`MATE-Desktop-macos.dmg`)
-- **Windows** (`MATE-Desktop-windows-x64.zip`)
-- **Linux** (`MATE-Desktop-linux-x64.tar.gz`)
+- **macOS** (`MATE-Workroom-macos.dmg`)
+- **Windows** (`MATE-Workroom-windows-x64.zip`)
+- **Linux** (`MATE-Workroom-linux-x64.tar.gz`)
 
 > **macOS note (unsigned builds):** If macOS Gatekeeper blocks the first launch, open **System Settings → Privacy & Security → Open Anyway**, or run:
 > ```bash
-> xattr -cr "/Applications/MATE Desktop.app"
+> xattr -cr "/Applications/MATE Workroom.app"
 > ```
 
 Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs `flutter analyze` and `flutter test`, builds all three platforms, signs & notarizes macOS when Apple secrets are configured, and publishes the GitHub Release automatically.

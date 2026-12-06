@@ -1,3 +1,3 @@
-/// Single source of truth for the displayed MATE Desktop version
+/// Single source of truth for the displayed MATE Workroom version
 /// (kept in sync with `pubspec.yaml`).
-const String kAppVersion = '1.3.2';
+const String kAppVersion = '1.4.0';

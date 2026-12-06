@@ -4,10 +4,12 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
+  desktop_webview_window
   flutter_secure_storage_windows
   screen_retriever_windows
   tray_manager
   url_launcher_windows
+  webview_windows
   window_manager
 )
 

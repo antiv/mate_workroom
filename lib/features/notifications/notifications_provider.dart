@@ -81,7 +81,7 @@ class DesktopLocalNotifications {
       requestSoundPermission: true,
     );
     const linux = LinuxInitializationSettings(
-      defaultActionName: 'Open MATE Desktop',
+      defaultActionName: 'Open MATE Workroom',
     );
     const settings = InitializationSettings(
       macOS: darwin,

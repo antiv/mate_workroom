@@ -1,4 +1,4 @@
-name: Release MATE Desktop
+name: Release MATE Workroom
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
         run: |
           rm -rf /tmp/mate_dmg_stage
           mkdir -p /tmp/mate_dmg_stage dist
-          cp -R build/macos/Build/Products/Release/mate_desktop.app "/tmp/mate_dmg_stage/MATE Desktop.app"
+          cp -R build/macos/Build/Products/Release/mate_desktop.app "/tmp/mate_dmg_stage/MATE Workroom.app"
           ln -s /Applications /tmp/mate_dmg_stage/Applications
 
           if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
@@ -59,30 +59,30 @@ jobs:
             codesign --deep --force --options runtime --timestamp \
               --entitlements macos/Runner/Release.entitlements \
               --sign "$APPLE_SIGNING_IDENTITY" \
-              "/tmp/mate_dmg_stage/MATE Desktop.app"
+              "/tmp/mate_dmg_stage/MATE Workroom.app"
           fi
 
-          hdiutil create -volname "MATE Desktop" \
+          hdiutil create -volname "MATE Workroom" \
             -srcfolder /tmp/mate_dmg_stage \
-            -ov -format UDZO dist/MATE-Desktop-macos.dmg
+            -ov -format UDZO dist/MATE-Workroom-macos.dmg
 
           if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
-            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" dist/MATE-Desktop-macos.dmg
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" dist/MATE-Workroom-macos.dmg
           fi
 
           if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-            xcrun notarytool submit dist/MATE-Desktop-macos.dmg \
+            xcrun notarytool submit dist/MATE-Workroom-macos.dmg \
               --apple-id "$APPLE_ID" \
               --password "$APPLE_APP_SPECIFIC_PASSWORD" \
               --team-id "$APPLE_TEAM_ID" \
               --wait
-            xcrun stapler staple dist/MATE-Desktop-macos.dmg
+            xcrun stapler staple dist/MATE-Workroom-macos.dmg
           fi
           rm -rf /tmp/mate_dmg_stage cert.p12
       - uses: actions/upload-artifact@v4
         with:
-          name: mate-desktop-macos-dmg
-          path: dist/MATE-Desktop-macos.dmg
+          name: mate-workroom-macos-dmg
+          path: dist/MATE-Workroom-macos.dmg
 
   build-windows:
     name: Build Windows ZIP
@@ -100,11 +100,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/MATE-Desktop-windows-x64.zip
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/MATE-Workroom-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: mate-desktop-windows-zip
-          path: dist/MATE-Desktop-windows-x64.zip
+          name: mate-workroom-windows-zip
+          path: dist/MATE-Workroom-windows-x64.zip
 
   build-linux:
     name: Build Linux Bundle
@@ -131,11 +131,11 @@ jobs:
             fi
           done
           mkdir -p dist
-          tar -czf dist/MATE-Desktop-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+          tar -czf dist/MATE-Workroom-linux-x64.tar.gz -C build/linux/x64/release/bundle .
       - uses: actions/upload-artifact@v4
         with:
-          name: mate-desktop-linux-tar
-          path: dist/MATE-Desktop-linux-x64.tar.gz
+          name: mate-workroom-linux-tar
+          path: dist/MATE-Workroom-linux-x64.tar.gz
 
   publish-release:
     name: Publish GitHub Release

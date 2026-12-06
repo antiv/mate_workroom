@@ -1847,7 +1847,7 @@ class _EmptyConversationState extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                agent?.name ?? 'Welcome to MATE Desktop',
+                agent?.name ?? 'Welcome to MATE Workroom',
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: mate.textPrimary,
