@@ -186,7 +186,20 @@ class CodeExecutorService {
         exitCode = -1;
       }
 
-      await Future.wait([outSub.cancel(), errSub.cancel()]);
+      if (timedOut) {
+        await Future.wait([outSub.cancel(), errSub.cancel()]);
+      } else {
+        await Future.wait([
+          outSub.asFuture<void>().timeout(
+                const Duration(seconds: 2),
+                onTimeout: () => outSub.cancel(),
+              ),
+          errSub.asFuture<void>().timeout(
+                const Duration(seconds: 2),
+                onTimeout: () => errSub.cancel(),
+              ),
+        ]);
+      }
       sw.stop();
 
       return CodeExecutionResult(
