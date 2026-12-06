@@ -140,10 +140,10 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
         userId: userId,
       );
 
-      // Use local tools if currently active for this agent
+      // Unattended scheduled runs are restricted to read-only local tools.
       final lt = ref.read(localToolsProvider);
       final clientTools = (lt.enabled && lt.activeAgentName == item.agentName)
-          ? lt.activeDeclarations
+          ? lt.readOnlyDeclarations
           : const <ClientToolDeclaration>[];
 
       final buffer = StringBuffer();
@@ -180,7 +180,11 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
         for (final call in pendingCalls.values) {
           final res = await ref
               .read(localToolsProvider.notifier)
-              .executeWithApproval(sessionId: session.id, call: call);
+              .executeWithApproval(
+                sessionId: session.id,
+                call: call,
+                unattended: true,
+              );
           responses.add({
             'function_response': {
               'id': call.id,

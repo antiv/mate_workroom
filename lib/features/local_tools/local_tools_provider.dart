@@ -61,6 +61,14 @@ class LocalToolsState {
       ? activeTools.map((t) => t.declaration).toList(growable: false)
       : const [];
 
+  /// Read-only local tool declarations safe for unattended scheduled runs.
+  List<ClientToolDeclaration> get readOnlyDeclarations => enabled
+      ? activeTools
+          .where((t) => LocalToolsNotifier.isReadOnlyLocalTool(t.declaration.name))
+          .map((t) => t.declaration)
+          .toList(growable: false)
+      : const [];
+
   LocalToolsState copyWith({
     String? activeAgentName,
     String? activeAgentKey,
@@ -108,6 +116,17 @@ const _builtInTimeTool = LocalToolDescriptor(
 );
 
 class LocalToolsNotifier extends Notifier<LocalToolsState> {
+  static const Set<String> readOnlyLocalToolNames = {
+    'get_local_time',
+    AllowedFoldersService.listDirToolName,
+    AllowedFoldersService.readFileToolName,
+  };
+
+  /// Returns true only for built-in read-only local tools that are safe to
+  /// invoke during unattended scheduled automations.
+  static bool isReadOnlyLocalTool(String toolName) =>
+      readOnlyLocalToolNames.contains(toolName);
+
   final _mcpManager = McpManager();
   Map<String, AgentLocalToolsConfig> _agentConfigs = {};
   bool _loaded = false;
@@ -409,42 +428,61 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
 
   /// Requests user approval (unless already allowed for this session) and
   /// executes the local tool call with 256 KB result cap.
+  ///
+  /// Security invariants:
+  /// - `local_run_code` ALWAYS requires explicit per-call user approval,
+  ///   even when Turbo mode is enabled (cannot be session-approved).
+  /// - When [unattended] is true (e.g. scheduled automations), only built-in
+  ///   read-only local tools are allowed; code execution, file writes, and
+  ///   MCP tools are rejected immediately without prompting.
   Future<Map<String, dynamic>> executeWithApproval({
     required String sessionId,
     required FunctionCallPart call,
+    bool unattended = false,
   }) async {
     final descriptor = _findDescriptor(call.name);
     if (descriptor == null) {
       return {'error': 'Unknown local tool: ${call.name}'};
     }
 
-    final isCodeExec = call.name == CodeExecutorService.runCodeToolName;
-    final approvedSet = state.sessionApprovedTools[sessionId] ?? const {};
-    // In Turbo mode, local tools auto-approve without prompting.
-    // In Ask (default) mode, code execution always asks, and other tools ask
-    // unless approved for this session.
-    if (!state.isTurbo && (isCodeExec || !approvedSet.contains(call.name))) {
-      final completer = Completer<LocalToolApprovalDecision>();
-      state = state.copyWith(
-        pendingPrompt: PendingLocalToolPrompt(
-          callId: call.id,
-          toolName: call.name,
-          sourceLabel: descriptor.sourceLabel,
-          args: call.args,
-          completer: completer,
-        ),
-      );
-
-      final decision = await completer.future;
-      if (decision == LocalToolApprovalDecision.reject) {
-        return {'error': 'User rejected local tool execution.'};
+    if (unattended) {
+      if (!isReadOnlyLocalTool(call.name)) {
+        return {
+          'error':
+              'Blocked: scheduled automations are restricted to read-only local tools.',
+        };
       }
-      if (decision == LocalToolApprovalDecision.alwaysForSession) {
-        final nextMap = Map<String, Set<String>>.from(
-          state.sessionApprovedTools,
+    } else {
+      final isCodeExec = call.name == CodeExecutorService.runCodeToolName;
+      final approvedSet = state.sessionApprovedTools[sessionId] ?? const {};
+      // Code execution ALWAYS asks — even in Turbo mode — to prevent prompt
+      // injection from executing arbitrary code without an explicit click.
+      final requiresPrompt =
+          isCodeExec || (!state.isTurbo && !approvedSet.contains(call.name));
+      if (requiresPrompt) {
+        final completer = Completer<LocalToolApprovalDecision>();
+        state = state.copyWith(
+          pendingPrompt: PendingLocalToolPrompt(
+            callId: call.id,
+            toolName: call.name,
+            sourceLabel: descriptor.sourceLabel,
+            args: call.args,
+            completer: completer,
+          ),
         );
-        nextMap[sessionId] = {...approvedSet, call.name};
-        state = state.copyWith(sessionApprovedTools: nextMap);
+
+        final decision = await completer.future;
+        if (decision == LocalToolApprovalDecision.reject) {
+          return {'error': 'User rejected local tool execution.'};
+        }
+        if (!isCodeExec &&
+            decision == LocalToolApprovalDecision.alwaysForSession) {
+          final nextMap = Map<String, Set<String>>.from(
+            state.sessionApprovedTools,
+          );
+          nextMap[sessionId] = {...approvedSet, call.name};
+          state = state.copyWith(sessionApprovedTools: nextMap);
+        }
       }
     }
 

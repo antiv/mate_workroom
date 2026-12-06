@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/mate_theme.dart';
+import 'code_executor_service.dart';
 import 'local_tools_models.dart';
 import 'local_tools_provider.dart';
 
@@ -120,11 +121,12 @@ class _LocalToolApprovalDialog extends StatelessWidget {
                     ),
                     child: const Text('Reject'),
                   ),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context)
-                        .pop(LocalToolApprovalDecision.alwaysForSession),
-                    child: const Text('Always for session'),
-                  ),
+                  if (prompt.toolName != CodeExecutorService.runCodeToolName)
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context)
+                          .pop(LocalToolApprovalDecision.alwaysForSession),
+                      child: const Text('Always for session'),
+                    ),
                   FilledButton(
                     onPressed: () => Navigator.of(context)
                         .pop(LocalToolApprovalDecision.approveOnce),
