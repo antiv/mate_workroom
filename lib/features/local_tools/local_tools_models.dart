@@ -164,6 +164,9 @@ class McpServerPreset {
     required this.command,
     required this.args,
     this.envTemplate = '',
+    this.requiresSetup = false,
+    this.setupHint = 'Ready to use immediately — just click Save and Start.',
+    this.docsUrl,
   });
 
   final String category;
@@ -173,6 +176,9 @@ class McpServerPreset {
   final String command;
   final List<String> args;
   final String envTemplate;
+  final bool requiresSetup;
+  final String setupHint;
+  final String? docsUrl;
 
   static const List<String> categories = [
     'Documents',
@@ -190,6 +196,11 @@ class McpServerPreset {
       name: 'Filesystem',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/dir'],
+      requiresSetup: true,
+      setupHint:
+          'Replace /path/to/dir in Arguments with the real folder path you want this MCP server to access.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem',
     ),
     McpServerPreset(
       category: 'Documents',
@@ -198,6 +209,11 @@ class McpServerPreset {
       name: 'Google Drive',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-gdrive'],
+      requiresSetup: true,
+      setupHint:
+          'Requires one-time Google OAuth: download Desktop OAuth JSON from Google Cloud Console and run `GDRIVE_OAUTH_PATH=/path/gcp-oauth.keys.json npx -y @modelcontextprotocol/server-gdrive auth` in Terminal. (Tip: if your MATE server has Google Drive enabled, use Remote HTTP `/gdrive/mcp` instead.)',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/gdrive',
     ),
     McpServerPreset(
       category: 'Documents',
@@ -208,6 +224,10 @@ class McpServerPreset {
       args: ['-y', '@notionhq/notion-mcp-server'],
       envTemplate:
           'OPENAPI_MCP_HEADERS={"Authorization":"Bearer ntn_...","Notion-Version":"2022-06-28"}',
+      requiresSetup: true,
+      setupHint:
+          'Create an Internal Integration at notion.so/profile/integrations, share target pages with it, and replace `ntn_...` in Environment variables with your Notion token.',
+      docsUrl: 'https://github.com/makenotion/notion-mcp-server',
     ),
     // Email & Calendar
     McpServerPreset(
@@ -217,6 +237,10 @@ class McpServerPreset {
       name: 'Gmail',
       command: 'npx',
       args: ['-y', '@gongrzhe/server-gmail-autoauth-mcp'],
+      requiresSetup: true,
+      setupHint:
+          'Requires one-time OAuth: place Google Cloud Desktop `gcp-oauth.keys.json` in `~/.gmail-mcp/` and run `npx @gongrzhe/server-gmail-autoauth-mcp auth` in Terminal.',
+      docsUrl: 'https://github.com/GongRzhe/Gmail-MCP-Server',
     ),
     McpServerPreset(
       category: 'Email & Calendar',
@@ -225,6 +249,11 @@ class McpServerPreset {
       name: 'Google Calendar',
       command: 'npx',
       args: ['-y', '@cocal/google-calendar-mcp'],
+      envTemplate: 'GOOGLE_OAUTH_CREDENTIALS=/path/to/gcp-oauth.keys.json',
+      requiresSetup: true,
+      setupHint:
+          'Set `GOOGLE_OAUTH_CREDENTIALS` to your Google Cloud Desktop OAuth JSON path (with Google Calendar API enabled). First start opens Google sign-in in your browser.',
+      docsUrl: 'https://github.com/nspady/google-calendar-mcp',
     ),
     // Messaging
     McpServerPreset(
@@ -235,6 +264,11 @@ class McpServerPreset {
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-slack'],
       envTemplate: 'SLACK_BOT_TOKEN=xoxb-...\nSLACK_TEAM_ID=T...',
+      requiresSetup: true,
+      setupHint:
+          'Create a Slack App at api.slack.com/apps with Bot scopes (`channels:history`, `chat:write`, `users:read`), install it to your workspace, and paste `SLACK_BOT_TOKEN` & `SLACK_TEAM_ID`.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/slack',
     ),
     McpServerPreset(
       category: 'Messaging',
@@ -244,6 +278,10 @@ class McpServerPreset {
       command: 'uvx',
       args: ['mcp-telegram'],
       envTemplate: 'TELEGRAM_API_ID=\nTELEGRAM_API_HASH=',
+      requiresSetup: true,
+      setupHint:
+          'Requires Python `uvx`. Get `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org and run `uvx mcp-telegram sign-in` once in Terminal.',
+      docsUrl: 'https://github.com/sparfenyuk/mcp-telegram',
     ),
     // Web & Dev
     McpServerPreset(
@@ -253,6 +291,11 @@ class McpServerPreset {
       name: 'Fetch',
       command: 'uvx',
       args: ['mcp-server-fetch'],
+      requiresSetup: false,
+      setupHint:
+          'Ready to use (requires `uv`/`uvx` installed — `brew install uv` on macOS). No API key needed.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/fetch',
     ),
     McpServerPreset(
       category: 'Web & Dev',
@@ -261,6 +304,10 @@ class McpServerPreset {
       name: 'Playwright',
       command: 'npx',
       args: ['-y', '@playwright/mcp@latest'],
+      requiresSetup: false,
+      setupHint:
+          'Ready to use immediately — no API key needed (requires Node.js / npx).',
+      docsUrl: 'https://github.com/microsoft/playwright-mcp',
     ),
     McpServerPreset(
       category: 'Web & Dev',
@@ -270,6 +317,11 @@ class McpServerPreset {
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-github'],
       envTemplate: 'GITHUB_PERSONAL_ACCESS_TOKEN=',
+      requiresSetup: true,
+      setupHint:
+          'Create a Personal Access Token at github.com/settings/tokens and paste it after `GITHUB_PERSONAL_ACCESS_TOKEN=` in Environment variables.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/github',
     ),
     McpServerPreset(
       category: 'Web & Dev',
@@ -282,6 +334,11 @@ class McpServerPreset {
         '@modelcontextprotocol/server-postgres',
         'postgresql://localhost/mydb',
       ],
+      requiresSetup: true,
+      setupHint:
+          'Replace `postgresql://localhost/mydb` in Arguments with your actual PostgreSQL connection URL.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/postgres',
     ),
     McpServerPreset(
       category: 'Web & Dev',
@@ -290,6 +347,11 @@ class McpServerPreset {
       name: 'Memory',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-memory'],
+      requiresSetup: false,
+      setupHint:
+          'Ready to use immediately — stores a local knowledge graph with no API key required.',
+      docsUrl:
+          'https://github.com/modelcontextprotocol/servers/tree/main/src/memory',
     ),
   ];
 }

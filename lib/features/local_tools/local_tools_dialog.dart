@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/mate_theme.dart';
 import 'local_tools_limits.dart';
@@ -34,6 +35,7 @@ class _LocalToolsDialogState extends ConsumerState<_LocalToolsDialog> {
   McpTransportType _newServerType = McpTransportType.stdio;
   bool _showAddMcp = false;
   String _selectedPresetCategory = McpServerPreset.categories.first;
+  McpServerPreset? _selectedPreset;
 
   @override
   void dispose() {
@@ -650,15 +652,20 @@ class _LocalToolsDialogState extends ConsumerState<_LocalToolsDialog> {
                                       child: ActionChip(
                                         visualDensity: VisualDensity.compact,
                                         avatar: Icon(
-                                          Icons.add_circle_outline_rounded,
+                                          preset.requiresSetup
+                                              ? Icons.vpn_key_outlined
+                                              : Icons.bolt_rounded,
                                           size: 14,
-                                          color: mate.accent,
+                                          color: preset.requiresSetup
+                                              ? Colors.amber.shade700
+                                              : mate.accent2,
                                         ),
                                         label: Text(
                                           preset.label,
                                           style: theme.textTheme.labelSmall,
                                         ),
                                         onPressed: () {
+                                          setState(() => _selectedPreset = preset);
                                           _nameController.text = preset.name;
                                           _commandController.text =
                                               preset.command;
@@ -671,6 +678,95 @@ class _LocalToolsDialogState extends ConsumerState<_LocalToolsDialog> {
                                     ),
                                 ],
                               ),
+                              if (_selectedPreset != null) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: mate.bgSurface,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: _selectedPreset!.requiresSetup
+                                          ? Colors.amber.shade700
+                                              .withValues(alpha: 0.5)
+                                          : mate.accent2.withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            _selectedPreset!.requiresSetup
+                                                ? Icons.info_outline_rounded
+                                                : Icons
+                                                    .check_circle_outline_rounded,
+                                            size: 14,
+                                            color: _selectedPreset!.requiresSetup
+                                                ? Colors.amber.shade700
+                                                : mate.accent2,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              _selectedPreset!.requiresSetup
+                                                  ? '${_selectedPreset!.label} · Setup required'
+                                                  : '${_selectedPreset!.label} · Ready to use',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: mate.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          if (_selectedPreset!.docsUrl != null)
+                                            TextButton.icon(
+                                              onPressed: () {
+                                                final uri = Uri.tryParse(
+                                                  _selectedPreset!.docsUrl!,
+                                                );
+                                                if (uri != null) {
+                                                  launchUrl(
+                                                    uri,
+                                                    mode: LaunchMode
+                                                        .externalApplication,
+                                                  );
+                                                }
+                                              },
+                                              style: TextButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 2,
+                                                ),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.open_in_new_rounded,
+                                                size: 13,
+                                              ),
+                                              label: const Text('Setup docs'),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      SelectableText(
+                                        _selectedPreset!.setupHint,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                          color: mate.textSecondary,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               TextField(
                                 controller: _commandController,
