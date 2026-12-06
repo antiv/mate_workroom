@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_info.dart';
 import '../../core/models/server_models.dart';
 import '../../core/theme/mate_theme.dart';
+import '../../core/update/update_checker.dart';
 import '../approvals/approvals_providers.dart';
 import '../chat/chat_providers.dart' show chatProvider;
 import '../servers/server_providers.dart';
@@ -198,14 +200,78 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
             // Footer
             Divider(height: 1, color: mate.border),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Center(
-                child: Text(
-                  'MATE Workroom v$kAppVersion',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: mate.textTertiary,
-                  ),
-                ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Builder(
+                builder: (ctx) {
+                  final upd = ref.watch(updateCheckerProvider);
+                  final updNotifier = ref.read(updateCheckerProvider.notifier);
+                  return Row(
+                    children: [
+                      Text(
+                        'MATE Workroom v$kAppVersion',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: mate.textTertiary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (upd.isChecking)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else if (upd.availableUpdate != null)
+                        TextButton.icon(
+                          onPressed: () {
+                            final uri =
+                                Uri.tryParse(upd.availableUpdate!.releaseUrl);
+                            if (uri != null) {
+                              launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.system_update_alt_rounded,
+                              size: 14),
+                          label: Text(
+                            'Update v${upd.availableUpdate!.latestVersion}',
+                          ),
+                        )
+                      else
+                        TextButton(
+                          onPressed: () =>
+                              updNotifier.checkForUpdates(silent: false),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            upd.errorMessage != null
+                                ? 'Retry update check'
+                                : upd.checkedOnce
+                                    ? 'Up to date · Check again'
+                                    : 'Check for updates',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: mate.textSecondary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ],

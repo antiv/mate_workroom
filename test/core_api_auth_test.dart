@@ -15,6 +15,7 @@ import 'package:mate_desktop/core/models/approval_models.dart';
 import 'package:mate_desktop/core/models/chat_models.dart';
 import 'package:mate_desktop/core/models/server_models.dart';
 import 'package:mate_desktop/core/storage/local_settings_storage.dart';
+import 'package:mate_desktop/core/update/update_checker.dart';
 import 'package:mate_desktop/features/approvals/approvals_inbox_view.dart';
 import 'package:mate_desktop/features/chat/chat_providers.dart';
 import 'package:mate_desktop/features/notifications/notifications_provider.dart';
@@ -420,6 +421,51 @@ void main() {
       expect(
         pickDefaultAgent(const [a1])?.name,
         'alpha_bot',
+      );
+    });
+
+    test('v1.5: isNewerVersion, guardrailStatus, and sessionArtifacts dedup', () {
+      expect(isNewerVersion('v1.5.1', '1.5.0'), isTrue);
+      expect(isNewerVersion('1.6.0', '1.5.9'), isTrue);
+      expect(isNewerVersion('v1.5.0', '1.5.0'), isFalse);
+      expect(isNewerVersion('1.4.9', '1.5.0'), isFalse);
+
+      const blockedMsg = ChatMessageItem(
+        id: 'm1',
+        role: 'model',
+        text: 'I cannot process this request. Guardrail triggered: PII policy',
+      );
+      const redactedMsg = ChatMessageItem(
+        id: 'm2',
+        role: 'model',
+        text: 'Returned result: [REDACTED_EMAIL]',
+      );
+      expect(blockedMsg.guardrailStatus, 'blocked');
+      expect(redactedMsg.guardrailStatus, 'redacted');
+
+      const state = ChatState(
+        messages: [
+          ChatMessageItem(
+            id: 'm3',
+            role: 'model',
+            text: 'v0',
+            artifacts: [ArtifactRef(name: 'report.pdf', version: 0)],
+          ),
+          ChatMessageItem(
+            id: 'm4',
+            role: 'model',
+            text: 'v1',
+            artifacts: [
+              ArtifactRef(name: 'report.pdf', version: 1),
+              ArtifactRef(name: 'chart.png', version: 0),
+            ],
+          ),
+        ],
+      );
+      expect(state.sessionArtifacts.length, 2);
+      expect(
+        state.sessionArtifacts.firstWhere((a) => a.name == 'report.pdf').version,
+        1,
       );
     });
   });

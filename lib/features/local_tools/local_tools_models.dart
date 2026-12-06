@@ -181,29 +181,30 @@ class McpServerPreset {
   final String? docsUrl;
 
   static const List<String> categories = [
-    'Documents',
+    'Docs & Projects',
     'Email & Calendar',
     'Messaging',
     'Web & Dev',
   ];
 
   static const List<McpServerPreset> builtIn = [
-    // Documents
+    // Docs & Projects
     McpServerPreset(
-      category: 'Documents',
-      label: 'Filesystem',
-      description: 'Read, search, and edit local files and directories',
-      name: 'Filesystem',
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/dir'],
+      category: 'Docs & Projects',
+      label: 'Jira & Confluence',
+      description: 'Search issues, create tickets, and read Confluence pages',
+      name: 'Jira & Confluence',
+      command: 'uvx',
+      args: ['mcp-atlassian'],
+      envTemplate:
+          'JIRA_URL=https://your-domain.atlassian.net\nJIRA_USERNAME=you@company.com\nJIRA_API_TOKEN=',
       requiresSetup: true,
       setupHint:
-          'Replace /path/to/dir in Arguments with the real folder path you want this MCP server to access.',
-      docsUrl:
-          'https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem',
+          'Requires `uvx`. Create an Atlassian API token at id.atlassian.com/manage-profile/security/api-tokens and fill JIRA_URL, JIRA_USERNAME, and JIRA_API_TOKEN (you can also add CONFLUENCE_URL/USERNAME/API_TOKEN).',
+      docsUrl: 'https://github.com/sooperset/mcp-atlassian',
     ),
     McpServerPreset(
-      category: 'Documents',
+      category: 'Docs & Projects',
       label: 'Google Drive',
       description: 'Search and read Google Docs, Sheets & Drive files',
       name: 'Google Drive',
@@ -216,7 +217,7 @@ class McpServerPreset {
           'https://github.com/modelcontextprotocol/servers/tree/main/src/gdrive',
     ),
     McpServerPreset(
-      category: 'Documents',
+      category: 'Docs & Projects',
       label: 'Notion',
       description: 'Search, read, and create Notion pages and databases',
       name: 'Notion',
@@ -241,6 +242,18 @@ class McpServerPreset {
       setupHint:
           'Requires one-time OAuth: place Google Cloud Desktop `gcp-oauth.keys.json` in `~/.gmail-mcp/` and run `npx @gongrzhe/server-gmail-autoauth-mcp auth` in Terminal.',
       docsUrl: 'https://github.com/GongRzhe/Gmail-MCP-Server',
+    ),
+    McpServerPreset(
+      category: 'Email & Calendar',
+      label: 'Outlook & M365',
+      description: 'Outlook email, Calendar, OneDrive, and Teams via Microsoft Graph',
+      name: 'Outlook & M365',
+      command: 'npx',
+      args: ['-y', '@softeria/ms-365-mcp-server'],
+      requiresSetup: true,
+      setupHint:
+          'Connects to Microsoft 365 (Outlook Mail, Calendar, OneDrive, Teams). First run triggers Microsoft device-code OAuth sign-in — see Setup docs for Entra ID app setup if required by your org.',
+      docsUrl: 'https://github.com/Softeria/ms-365-mcp-server',
     ),
     McpServerPreset(
       category: 'Email & Calendar',
@@ -269,6 +282,31 @@ class McpServerPreset {
           'Create a Slack App at api.slack.com/apps with Bot scopes (`channels:history`, `chat:write`, `users:read`), install it to your workspace, and paste `SLACK_BOT_TOKEN` & `SLACK_TEAM_ID`.',
       docsUrl:
           'https://github.com/modelcontextprotocol/servers/tree/main/src/slack',
+    ),
+    McpServerPreset(
+      category: 'Messaging',
+      label: 'Microsoft Teams',
+      description: 'Read Teams channels/chats and post messages via Microsoft 365',
+      name: 'Microsoft Teams',
+      command: 'npx',
+      args: ['-y', '@softeria/ms-365-mcp-server', '--org-mode'],
+      requiresSetup: true,
+      setupHint:
+          'Uses Microsoft Graph (`--org-mode` enables Teams chats/channels on work/school M365 accounts). Sign in via Microsoft OAuth on first run.',
+      docsUrl: 'https://github.com/Softeria/ms-365-mcp-server',
+    ),
+    McpServerPreset(
+      category: 'Messaging',
+      label: 'Discord',
+      description: 'Read channels, search messages, and post via a Discord bot',
+      name: 'Discord',
+      command: 'npx',
+      args: ['-y', 'mcp-discord'],
+      envTemplate: 'DISCORD_TOKEN=',
+      requiresSetup: true,
+      setupHint:
+          'Create a Discord Bot at discord.com/developers/applications, enable Message Content Intent, invite the bot to your server, and paste its token into `DISCORD_TOKEN=`.',
+      docsUrl: 'https://github.com/barryyip0625/mcp-discord',
     ),
     McpServerPreset(
       category: 'Messaging',

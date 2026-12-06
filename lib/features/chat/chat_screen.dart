@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/models/approval_models.dart';
 import '../../core/models/chat_models.dart';
 import '../../core/theme/mate_theme.dart';
+import '../../core/update/update_checker.dart';
 import '../../platform/platform_capabilities.dart';
 import '../approvals/approvals_inbox_view.dart';
 import '../approvals/approvals_providers.dart';
@@ -28,6 +29,7 @@ import '../local_tools/tool_approval_dialog.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
 import '../settings/settings_dialog.dart';
+import 'artifacts_gallery_panel.dart';
 import 'chat_providers.dart';
 import 'code_block_builder.dart';
 import 'command_palette_dialog.dart';
@@ -52,6 +54,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _showingInbox = false;
   bool _showingAutomations = false;
   bool _showingFileExplorer = false;
+  bool _showingArtifactsGallery = false;
   bool _showingBrowser = false;
   String _browserUrl = '';
   bool _previewOpenedFromExplorer = false;
@@ -291,6 +294,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final automations = ref.watch(automationsProvider);
     final localTools = ref.watch(localToolsProvider);
     final notifications = ref.watch(notificationsPollerProvider);
+    final updateState = ref.watch(updateCheckerProvider);
 
     ref.listen<PendingLocalToolPrompt?>(
       localToolsProvider.select((s) => s.pendingPrompt),
@@ -596,6 +600,37 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             });
                           },
                         ),
+                      if (chat.sessionArtifacts.isNotEmpty)
+                        IconButton(
+                          tooltip:
+                              'Artifacts Gallery (${chat.sessionArtifacts.length})',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: Badge(
+                            label: Text('${chat.sessionArtifacts.length}'),
+                            child: Icon(
+                              Icons.collections_bookmark_outlined,
+                              size: 18,
+                              color: _showingArtifactsGallery
+                                  ? mate.accent
+                                  : mate.textSecondary,
+                            ),
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _showingArtifactsGallery =
+                                  !_showingArtifactsGallery;
+                              if (_showingArtifactsGallery) {
+                                _showingBrowser = false;
+                                _showingFileExplorer = false;
+                                chatNotifier.closePreview();
+                              }
+                            });
+                          },
+                        ),
                       if (PlatformCapabilities.supportsLocalTools &&
                           localTools.allowedFolders.isNotEmpty)
                         IconButton(
@@ -764,6 +799,72 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 ),
 
+                if (updateState.hasVisibleUpdate)
+                  Container(
+                    width: double.infinity,
+                    color: mate.accentSoft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 16,
+                          color: mate.accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'MATE Workroom v${updateState.availableUpdate!.latestVersion} is available.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: mate.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            final uri = Uri.tryParse(
+                              updateState.availableUpdate!.releaseUrl,
+                            );
+                            if (uri != null) {
+                              launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Download'),
+                        ),
+                        IconButton(
+                          tooltip: 'Dismiss',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 24,
+                            height: 24,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 15,
+                            color: mate.textSecondary,
+                          ),
+                          onPressed: ref
+                              .read(updateCheckerProvider.notifier)
+                              .dismissBanner,
+                        ),
+                      ],
+                    ),
+                  ),
                 if (chat.errorMessage != null)
                   Container(
                     width: double.infinity,
@@ -1206,6 +1307,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 _inputFocusNode.requestFocus();
               },
               onClose: () => setState(() => _showingBrowser = false),
+            ),
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              _showingArtifactsGallery) ...[
+            _ResizeHandle(
+              onDragDelta: (dx) {
+                setState(() {
+                  _rightPanelWidth =
+                      (_rightPanelWidth - dx).clamp(300.0, 760.0);
+                });
+              },
+            ),
+            ArtifactsGalleryPanel(
+              width: _rightPanelWidth,
+              artifacts: chat.sessionArtifacts,
+              onOpenArtifact: (art) {
+                setState(() => _showingArtifactsGallery = false);
+                _openArtifact(art);
+              },
+              onClose: () => setState(() => _showingArtifactsGallery = false),
             ),
           ],
                   ],
@@ -2275,6 +2397,53 @@ class _MessageRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (message.guardrailStatus != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: message.guardrailStatus == 'blocked'
+                            ? mate.dangerSoft
+                            : Colors.amber.shade700.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: message.guardrailStatus == 'blocked'
+                              ? mate.danger.withValues(alpha: 0.5)
+                              : Colors.amber.shade700.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            message.guardrailStatus == 'blocked'
+                                ? Icons.gpp_bad_outlined
+                                : Icons.shield_outlined,
+                            size: 12,
+                            color: message.guardrailStatus == 'blocked'
+                                ? mate.danger
+                                : Colors.amber.shade700,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            message.guardrailStatus == 'blocked'
+                                ? 'Blocked by Guardrail'
+                                : 'Redacted by Guardrail',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: message.guardrailStatus == 'blocked'
+                                  ? mate.danger
+                                  : Colors.amber.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (message.author != null &&
                     message.author!.isNotEmpty &&
                     message.author != rootAgentName)

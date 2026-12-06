@@ -63,6 +63,20 @@ class ChatMessageItem {
   final String? localFilePath;
   final String? rating; // 'up' | 'down' | null
 
+  /// Detects MATE 2.3 guardrail outcomes from assistant/tool message content.
+  String? get guardrailStatus {
+    final lower = text.toLowerCase();
+    if (lower.contains('guardrail triggered:') ||
+        lower.contains('blocked by guardrail')) {
+      return 'blocked';
+    }
+    if (lower.contains('[redacted') ||
+        (isToolEvent && lower.contains('redacted'))) {
+      return 'redacted';
+    }
+    return null;
+  }
+
   ChatMessageItem copyWith({
     String? text,
     String? author,
@@ -133,6 +147,21 @@ class ChatState {
     return messages
         .where((m) => !m.isToolEvent || m.localFilePath != null)
         .toList(growable: false);
+  }
+
+  /// Deduplicated list of all artifacts generated in the current session,
+  /// keeping the latest version of each file name.
+  List<ArtifactRef> get sessionArtifacts {
+    final byName = <String, ArtifactRef>{};
+    for (final m in messages) {
+      for (final a in m.artifacts) {
+        final prev = byName[a.name];
+        if (prev == null || a.version >= prev.version) {
+          byName[a.name] = a;
+        }
+      }
+    }
+    return byName.values.toList(growable: false);
   }
 
   ChatState copyWith({
