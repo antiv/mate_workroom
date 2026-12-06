@@ -157,50 +157,139 @@ class McpServerConfig {
 
 class McpServerPreset {
   const McpServerPreset({
+    required this.category,
     required this.label,
+    required this.description,
     required this.name,
     required this.command,
     required this.args,
     this.envTemplate = '',
   });
 
+  final String category;
   final String label;
+  final String description;
   final String name;
   final String command;
   final List<String> args;
   final String envTemplate;
 
+  static const List<String> categories = [
+    'Documents',
+    'Email & Calendar',
+    'Messaging',
+    'Web & Dev',
+  ];
+
   static const List<McpServerPreset> builtIn = [
+    // Documents
     McpServerPreset(
+      category: 'Documents',
       label: 'Filesystem',
+      description: 'Read, search, and edit local files and directories',
       name: 'Filesystem',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/dir'],
     ),
     McpServerPreset(
+      category: 'Documents',
+      label: 'Google Drive',
+      description: 'Search and read Google Docs, Sheets & Drive files',
+      name: 'Google Drive',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-gdrive'],
+    ),
+    McpServerPreset(
+      category: 'Documents',
+      label: 'Notion',
+      description: 'Search, read, and create Notion pages and databases',
+      name: 'Notion',
+      command: 'npx',
+      args: ['-y', '@notionhq/notion-mcp-server'],
+      envTemplate:
+          'OPENAPI_MCP_HEADERS={"Authorization":"Bearer ntn_...","Notion-Version":"2022-06-28"}',
+    ),
+    // Email & Calendar
+    McpServerPreset(
+      category: 'Email & Calendar',
+      label: 'Gmail',
+      description: 'Read, search, draft, and send Gmail messages',
+      name: 'Gmail',
+      command: 'npx',
+      args: ['-y', '@gongrzhe/server-gmail-autoauth-mcp'],
+    ),
+    McpServerPreset(
+      category: 'Email & Calendar',
+      label: 'Google Calendar',
+      description: 'View upcoming events and schedule calendar meetings',
+      name: 'Google Calendar',
+      command: 'npx',
+      args: ['-y', '@cocal/google-calendar-mcp'],
+    ),
+    // Messaging
+    McpServerPreset(
+      category: 'Messaging',
+      label: 'Slack',
+      description: 'Read channels, search threads, and post Slack messages',
+      name: 'Slack',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-slack'],
+      envTemplate: 'SLACK_BOT_TOKEN=xoxb-...\nSLACK_TEAM_ID=T...',
+    ),
+    McpServerPreset(
+      category: 'Messaging',
+      label: 'Telegram',
+      description: 'Read and send messages via Telegram',
+      name: 'Telegram',
+      command: 'uvx',
+      args: ['mcp-telegram'],
+      envTemplate: 'TELEGRAM_API_ID=\nTELEGRAM_API_HASH=',
+    ),
+    // Web & Dev
+    McpServerPreset(
+      category: 'Web & Dev',
+      label: 'Fetch (Web)',
+      description: 'Fetch and extract clean text/Markdown from web pages',
+      name: 'Fetch',
+      command: 'uvx',
+      args: ['mcp-server-fetch'],
+    ),
+    McpServerPreset(
+      category: 'Web & Dev',
+      label: 'Playwright',
+      description: 'Automate a real browser for dynamic web pages & forms',
+      name: 'Playwright',
+      command: 'npx',
+      args: ['-y', '@playwright/mcp@latest'],
+    ),
+    McpServerPreset(
+      category: 'Web & Dev',
       label: 'GitHub',
+      description: 'Manage repositories, issues, and pull requests',
       name: 'GitHub',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-github'],
       envTemplate: 'GITHUB_PERSONAL_ACCESS_TOKEN=',
     ),
     McpServerPreset(
-      label: 'Fetch',
-      name: 'Fetch',
-      command: 'uvx',
-      args: ['mcp-server-fetch'],
+      category: 'Web & Dev',
+      label: 'Postgres',
+      description: 'Inspect schemas and run read-only SQL queries',
+      name: 'Postgres',
+      command: 'npx',
+      args: [
+        '-y',
+        '@modelcontextprotocol/server-postgres',
+        'postgresql://localhost/mydb',
+      ],
     ),
     McpServerPreset(
+      category: 'Web & Dev',
       label: 'Memory',
+      description: 'Persistent local knowledge graph across chats',
       name: 'Memory',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-memory'],
-    ),
-    McpServerPreset(
-      label: 'Postgres',
-      name: 'Postgres',
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-postgres', 'postgresql://localhost/mydb'],
     ),
   ];
 }

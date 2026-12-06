@@ -17,6 +17,8 @@ import '../../core/theme/mate_theme.dart';
 import '../../platform/platform_capabilities.dart';
 import '../approvals/approvals_inbox_view.dart';
 import '../approvals/approvals_providers.dart';
+import '../automations/automations_provider.dart';
+import '../automations/automations_view.dart';
 import '../help/help_dialog.dart';
 import '../local_tools/file_explorer_panel.dart';
 import '../local_tools/local_tools_dialog.dart';
@@ -48,6 +50,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _inputFocusNode = FocusNode();
   bool _sidebarOpen = true;
   bool _showingInbox = false;
+  bool _showingAutomations = false;
   bool _showingFileExplorer = false;
   bool _showingBrowser = false;
   String _browserUrl = '';
@@ -80,7 +83,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _tryHelpPrompt(String prompt) {
-    setState(() => _showingInbox = false);
+    setState(() {
+      _showingInbox = false;
+      _showingAutomations = false;
+    });
     if (ref.read(chatProvider).selectedAgent != null) {
       _send(prompt);
     } else {
@@ -282,6 +288,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final auth = ref.watch(authProvider);
     final chat = ref.watch(chatProvider);
     final approvals = ref.watch(approvalsProvider);
+    final automations = ref.watch(automationsProvider);
     final localTools = ref.watch(localToolsProvider);
     final notifications = ref.watch(notificationsPollerProvider);
 
@@ -336,14 +343,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         auth: auth,
         chat: chat,
         showingInbox: _showingInbox,
+        showingAutomations: _showingAutomations,
         pendingApprovalsCount: approvals.pendingCount,
+        activeAutomationsCount: automations.enabledCount,
         unreadSessionIds: notifications.unreadSessionIds,
         onCollapse: inDrawer
             ? closeDrawerIfNeeded
             : () => setState(() => _sidebarOpen = false),
         onOpenInbox: () {
-          setState(() => _showingInbox = true);
+          setState(() {
+            _showingInbox = true;
+            _showingAutomations = false;
+          });
           ref.read(approvalsProvider.notifier).refresh();
+          closeDrawerIfNeeded();
+        },
+        onOpenAutomations: () {
+          setState(() {
+            _showingAutomations = true;
+            _showingInbox = false;
+          });
           closeDrawerIfNeeded();
         },
         onOpenSettings: () {
@@ -352,17 +371,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         },
         onRefresh: chatNotifier.loadPalette,
         onSelectAgent: (agent) {
-          setState(() => _showingInbox = false);
+          setState(() {
+            _showingInbox = false;
+            _showingAutomations = false;
+          });
           chatNotifier.selectAgent(agent);
           closeDrawerIfNeeded();
         },
         onNewChat: () {
-          setState(() => _showingInbox = false);
+          setState(() {
+            _showingInbox = false;
+            _showingAutomations = false;
+          });
           chatNotifier.createNewSession();
           closeDrawerIfNeeded();
         },
         onOpenSession: (id) {
-          setState(() => _showingInbox = false);
+          setState(() {
+            _showingInbox = false;
+            _showingAutomations = false;
+          });
           chatNotifier.openSession(id);
           closeDrawerIfNeeded();
         },
@@ -417,11 +445,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       ),
                     ],
 
-            // Main area: Approvals Inbox, Full-screen mobile Preview, or Chat
+            // Main area: Approvals Inbox, Automations, Full-screen mobile Preview, or Chat
             Expanded(
               child: _showingInbox
                   ? const ApprovalsInboxView()
-                  : (isCompact && chat.activePreview != null)
+                  : _showingAutomations
+                      ? AutomationsView(
+                          onOpenSession: (agentName, sessionId) async {
+                            setState(() {
+                              _showingAutomations = false;
+                              _showingInbox = false;
+                            });
+                            final target = chat.agents
+                                .where((a) => a.name == agentName)
+                                .firstOrNull;
+                            if (target != null &&
+                                chat.selectedAgent?.name != target.name) {
+                              await chatNotifier.selectAgent(target);
+                            }
+                            await chatNotifier.openSession(sessionId);
+                          },
+                        )
+                      : (isCompact && chat.activePreview != null)
                       ? DocumentPreviewPanel(
                           request: chat.activePreview!,
                           onClose: chatNotifier.closePreview,
@@ -1064,7 +1109,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ),
 
-          if (!isCompact && !_showingInbox && chat.activePreview != null) ...[
+          if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              chat.activePreview != null) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
                 setState(() {
@@ -1097,6 +1145,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ] else if (!isCompact &&
               !_showingInbox &&
+              !_showingAutomations &&
               _showingFileExplorer &&
               PlatformCapabilities.supportsLocalTools) ...[
             _ResizeHandle(
@@ -1133,7 +1182,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               },
               onClose: () => setState(() => _showingFileExplorer = false),
             ),
-          ] else if (!isCompact && !_showingInbox && _showingBrowser) ...[
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              _showingBrowser) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
                 setState(() {
@@ -1209,10 +1261,13 @@ class _Sidebar extends StatefulWidget {
     required this.auth,
     required this.chat,
     required this.showingInbox,
+    required this.showingAutomations,
     required this.pendingApprovalsCount,
+    required this.activeAutomationsCount,
     required this.unreadSessionIds,
     required this.onCollapse,
     required this.onOpenInbox,
+    required this.onOpenAutomations,
     required this.onOpenSettings,
     required this.onRefresh,
     required this.onSelectAgent,
@@ -1225,10 +1280,13 @@ class _Sidebar extends StatefulWidget {
   final AuthState auth;
   final ChatState chat;
   final bool showingInbox;
+  final bool showingAutomations;
   final int pendingApprovalsCount;
+  final int activeAutomationsCount;
   final Set<String> unreadSessionIds;
   final VoidCallback onCollapse;
   final VoidCallback onOpenInbox;
+  final VoidCallback onOpenAutomations;
   final VoidCallback onOpenSettings;
   final VoidCallback onRefresh;
   final ValueChanged<AgentInfo> onSelectAgent;
@@ -1413,6 +1471,33 @@ class _SidebarState extends State<_Sidebar> {
                                   color: Colors.white,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
+                    _SidebarItem(
+                      icon: Icons.schedule_rounded,
+                      label: 'Automations',
+                      selected: widget.showingAutomations,
+                      onTap: widget.onOpenAutomations,
+                      trailing: widget.activeAutomationsCount > 0
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: mate.bgSurface2,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: mate.border),
+                              ),
+                              child: Text(
+                                '${widget.activeAutomationsCount}',
+                                style: TextStyle(
+                                  color: mate.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             )

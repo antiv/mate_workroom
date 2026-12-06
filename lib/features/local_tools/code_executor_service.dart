@@ -45,14 +45,15 @@ class CodeExecutorService {
       declaration: makeClientToolDeclaration(
         name: runCodeToolName,
         description:
-            'Executes a Python, Node.js, Dart, or Bash code snippet locally inside an allowed folder with a timeout (max 30s) and returns stdout, stderr, and exit_code.',
+            'Executes a Python, Node.js, Dart, Bash, or PowerShell code snippet locally inside an allowed folder with a timeout (max 30s) and returns stdout, stderr, and exit_code.',
         parameters: {
           'type': 'object',
           'properties': {
             'language': {
               'type': 'string',
-              'enum': ['python', 'node', 'dart', 'bash'],
-              'description': 'Runtime language: python, node, dart, or bash.',
+              'enum': ['python', 'node', 'dart', 'bash', 'powershell'],
+              'description':
+                  'Runtime language: python, node, dart, bash, or powershell.',
             },
             'code': {
               'type': 'string',
@@ -76,8 +77,13 @@ class CodeExecutorService {
 
   static bool isRunnableFile(String filePath) {
     final ext = p.extension(filePath).toLowerCase();
-    return const {'.py', '.js', '.mjs', '.dart', '.sh', '.bash'}.contains(ext);
+    return const {'.py', '.js', '.mjs', '.dart', '.sh', '.bash', '.ps1'}
+        .contains(ext);
   }
+
+  static String get _pythonCommand => Platform.isWindows ? 'python' : 'python3';
+  static String get _powershellCommand =>
+      Platform.isWindows ? 'powershell.exe' : 'pwsh';
 
   static Future<CodeExecutionResult> executeSnippet({
     required String language,
@@ -87,17 +93,19 @@ class CodeExecutorService {
   }) async {
     final lang = language.trim().toLowerCase();
     final (cmdName, ext) = switch (lang) {
-      'python' || 'python3' || 'py' => ('python3', '.py'),
+      'python' || 'python3' || 'py' => (_pythonCommand, '.py'),
       'node' || 'js' || 'javascript' => ('node', '.mjs'),
       'dart' => ('dart', '.dart'),
       'bash' || 'sh' || 'shell' => ('bash', '.sh'),
+      'powershell' || 'ps1' || 'pwsh' => (_powershellCommand, '.ps1'),
       _ => ('', ''),
     };
     if (cmdName.isEmpty) {
       return CodeExecutionResult(
         exitCode: -1,
         stdout: '',
-        stderr: 'Unsupported language "$language". Supported: python, node, dart, bash.',
+        stderr:
+            'Unsupported language "$language". Supported: python, node, dart, bash, powershell.',
         durationMs: 0,
       );
     }
@@ -106,9 +114,16 @@ class CodeExecutorService {
     final scriptFile = File(p.join(tmpDir.path, 'snippet$ext'));
     await scriptFile.writeAsString(code);
     try {
+      final args = switch (ext) {
+        '.dart' => ['run', scriptFile.path],
+        '.ps1' => Platform.isWindows
+            ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptFile.path]
+            : ['-NoProfile', '-File', scriptFile.path],
+        _ => [scriptFile.path],
+      };
       return await _runProcess(
         commandName: cmdName,
-        args: lang == 'dart' ? ['run', scriptFile.path] : [scriptFile.path],
+        args: args,
         workingDirectory: workingDirectory,
         timeoutSeconds: timeoutSeconds,
       );
@@ -125,10 +140,16 @@ class CodeExecutorService {
   }) async {
     final ext = p.extension(filePath).toLowerCase();
     final (cmdName, args) = switch (ext) {
-      '.py' => ('python3', [filePath]),
+      '.py' => (_pythonCommand, [filePath]),
       '.js' || '.mjs' => ('node', [filePath]),
       '.dart' => ('dart', ['run', filePath]),
       '.sh' || '.bash' => ('bash', [filePath]),
+      '.ps1' => (
+          _powershellCommand,
+          Platform.isWindows
+              ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', filePath]
+              : ['-NoProfile', '-File', filePath],
+        ),
       _ => ('', const <String>[]),
     };
     if (cmdName.isEmpty) {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mate_desktop/core/models/chat_models.dart';
+import 'package:mate_desktop/features/automations/automation_models.dart';
 import 'package:mate_desktop/features/local_tools/allowed_folders_service.dart';
 import 'package:mate_desktop/features/local_tools/code_executor_service.dart';
 import 'package:mate_desktop/features/local_tools/local_tools_limits.dart';
@@ -378,6 +379,44 @@ void main() {
       );
       expect(res.exitCode, 0);
       expect(res.stdout.trim(), 'hello_v13');
+    });
+
+    test('v1.5: ScheduledAutomation isDue, PowerShell runnable, and MCP catalog',
+        () {
+      expect(CodeExecutorService.isRunnableFile('/tmp/check.ps1'), isTrue);
+      expect(McpServerPreset.categories.length, 4);
+      expect(McpServerPreset.builtIn.length, greaterThanOrEqualTo(10));
+
+      final intervalTask = ScheduledAutomation(
+        id: 'a1',
+        name: 'Web Monitor',
+        agentName: 'mate_desktop_showcase',
+        prompt: 'Check listings',
+        scheduleType: AutomationScheduleType.interval,
+        intervalMinutes: 240,
+        lastRunAt: DateTime(2026, 12, 6, 8, 0),
+      );
+      expect(intervalTask.isDue(DateTime(2026, 12, 6, 11, 0)), isFalse);
+      expect(intervalTask.isDue(DateTime(2026, 12, 6, 12, 1)), isTrue);
+
+      final dailyTask = ScheduledAutomation(
+        id: 'a2',
+        name: 'Disk Check',
+        agentName: 'mate_desktop_showcase',
+        prompt: 'Check disk',
+        scheduleType: AutomationScheduleType.daily,
+        dailyHour: 8,
+        dailyMinute: 30,
+        lastRunAt: DateTime(2026, 12, 5, 8, 31),
+      );
+      expect(dailyTask.isDue(DateTime(2026, 12, 6, 8, 15)), isFalse);
+      expect(dailyTask.isDue(DateTime(2026, 12, 6, 8, 30)), isTrue);
+      expect(
+        dailyTask
+            .copyWith(lastRunAt: DateTime(2026, 12, 6, 8, 31))
+            .isDue(DateTime(2026, 12, 6, 9, 0)),
+        isFalse,
+      );
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/server_models.dart';
+import '../../features/automations/automation_models.dart';
 import '../../features/local_tools/local_tools_models.dart';
 
 class LocalSettingsStorage {
@@ -24,6 +25,7 @@ class LocalSettingsStorage {
   static const _agentToolsConfigsKey = 'mate_agent_local_tools_configs';
   static const _showToolCallsKey = 'mate_show_tool_calls';
   static const _hasSeenOnboardingKey = 'mate_has_seen_onboarding';
+  static const _automationsKey = 'mate_local_automations';
 
   Future<List<ServerProfile>> getServerProfiles() async {
     final prefs = await SharedPreferences.getInstance();
@@ -222,6 +224,31 @@ class LocalSettingsStorage {
   Future<void> setHasSeenOnboarding(bool seen) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_hasSeenOnboardingKey, seen);
+  }
+
+  Future<List<ScheduledAutomation>> getAutomations() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_automationsKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ScheduledAutomation.fromJson)
+            .where((a) => a.id.isNotEmpty && a.agentName.isNotEmpty)
+            .toList(growable: false);
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> setAutomations(List<ScheduledAutomation> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _automationsKey,
+      jsonEncode(items.map((a) => a.toJson()).toList(growable: false)),
+    );
   }
 
   Future<bool> getLocalToolsEnabled() async {

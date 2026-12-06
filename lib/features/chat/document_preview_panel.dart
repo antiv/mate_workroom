@@ -103,6 +103,7 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
     'sh',
     'bash',
     'zsh',
+    'ps1',
     'py',
     'dart',
     'java',

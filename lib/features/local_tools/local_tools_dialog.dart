@@ -33,6 +33,7 @@ class _LocalToolsDialogState extends ConsumerState<_LocalToolsDialog> {
   final _tokenController = TextEditingController();
   McpTransportType _newServerType = McpTransportType.stdio;
   bool _showAddMcp = false;
+  String _selectedPresetCategory = McpServerPreset.categories.first;
 
   @override
   void dispose() {
@@ -608,27 +609,65 @@ class _LocalToolsDialogState extends ConsumerState<_LocalToolsDialog> {
                             ),
                             const SizedBox(height: 10),
                             if (_newServerType == McpTransportType.stdio) ...[
+                              Text(
+                                'RECOMMENDED MCP PRESETS',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  letterSpacing: 0.7,
+                                  fontWeight: FontWeight.w700,
+                                  color: mate.textTertiary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
                               Wrap(
                                 spacing: 6,
                                 runSpacing: 6,
                                 children: [
-                                  for (final preset in McpServerPreset.builtIn)
-                                    ActionChip(
+                                  for (final cat in McpServerPreset.categories)
+                                    ChoiceChip(
                                       visualDensity: VisualDensity.compact,
                                       label: Text(
-                                        preset.label,
+                                        cat,
                                         style: theme.textTheme.labelSmall,
                                       ),
-                                      onPressed: () {
-                                        _nameController.text = preset.name;
-                                        _commandController.text = preset.command;
-                                        _argsController.text =
-                                            preset.args.join(' ');
-                                        if (preset.envTemplate.isNotEmpty) {
+                                      selected: _selectedPresetCategory == cat,
+                                      onSelected: (_) => setState(
+                                        () => _selectedPresetCategory = cat,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final preset in McpServerPreset.builtIn
+                                      .where((p) =>
+                                          p.category ==
+                                          _selectedPresetCategory))
+                                    Tooltip(
+                                      message: preset.description,
+                                      child: ActionChip(
+                                        visualDensity: VisualDensity.compact,
+                                        avatar: Icon(
+                                          Icons.add_circle_outline_rounded,
+                                          size: 14,
+                                          color: mate.accent,
+                                        ),
+                                        label: Text(
+                                          preset.label,
+                                          style: theme.textTheme.labelSmall,
+                                        ),
+                                        onPressed: () {
+                                          _nameController.text = preset.name;
+                                          _commandController.text =
+                                              preset.command;
+                                          _argsController.text =
+                                              preset.args.join(' ');
                                           _envController.text =
                                               preset.envTemplate;
-                                        }
-                                      },
+                                        },
+                                      ),
                                     ),
                                 ],
                               ),
