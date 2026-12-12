@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:desktop_webview_window/desktop_webview_window.dart' as dww;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:path/path.dart' as p;
@@ -14,6 +14,7 @@ import 'package:webview_windows/webview_windows.dart' as win_wv;
 import '../../core/theme/mate_theme.dart';
 import '../local_tools/code_executor_service.dart';
 import '../local_tools/document_text_extractor.dart';
+import 'code_block_builder.dart';
 import 'syntax_highlighter.dart';
 
 class DocumentPreviewRequest {
@@ -800,21 +801,10 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
         child: MarkdownBody(
           data: text,
           selectable: true,
-          styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-            p: theme.textTheme.bodyMedium?.copyWith(
-              color: mate.textPrimary,
-              height: 1.55,
-            ),
-            code: theme.textTheme.bodySmall?.copyWith(
-              fontFamily: 'Menlo',
-              backgroundColor: mate.bgSurface2,
-              color: mate.textPrimary,
-            ),
-            codeblockDecoration: BoxDecoration(
-              color: mate.bgSurface2,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: mate.border),
-            ),
+          styleSheet: buildMateMarkdownStyleSheet(
+            theme,
+            mate,
+            codeBlockRadius: 10,
           ),
         ),
       );

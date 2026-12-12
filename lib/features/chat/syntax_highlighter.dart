@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Lightweight, fast, theme-aware syntax highlighter for Dart, Python, JS/TS,
 /// Java/Kotlin, Shell, HTML, CSS, JSON, YAML, SQL, Go, Rust, Swift, and C/C++.

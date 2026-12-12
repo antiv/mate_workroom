@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2722,27 +2722,7 @@ class _MessageRow extends StatelessWidget {
                         onOpenWebUrl(href);
                       }
                     },
-                    styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                      p: theme.textTheme.bodyMedium?.copyWith(
-                        color: mate.textPrimary,
-                        height: 1.55,
-                      ),
-                      code: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'Menlo',
-                        backgroundColor: mate.bgSurface2,
-                        color: mate.textPrimary,
-                      ),
-                      codeblockDecoration: BoxDecoration(
-                        color: mate.bgSurface2,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: mate.border),
-                      ),
-                      blockquoteDecoration: BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: mate.accent, width: 3),
-                        ),
-                      ),
-                    ),
+                    styleSheet: buildMateMarkdownStyleSheet(theme, mate),
                   ),
                 if (!message.isStreaming)
                   ..._buildDetectedFileChips(context, message.text),

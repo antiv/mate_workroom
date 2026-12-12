@@ -59,6 +59,7 @@ dependencies:
   desktop_webview_window: ^0.4.3
   xterm: ^4.0.0
   flutter_pty: ^0.4.2
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:

@@ -1,10 +1,84 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../core/theme/mate_theme.dart';
 import 'syntax_highlighter.dart';
+
+/// Builds a [MarkdownStyleSheet] styled with [MateColors] and [ThemeData]
+/// without relying on `MarkdownStyleSheet.fromTheme` (which still references
+/// deprecated `flutter/material.dart` `ThemeData` on Flutter 3.50+).
+MarkdownStyleSheet buildMateMarkdownStyleSheet(
+  ThemeData theme,
+  MateColors mate, {
+  double lineHeight = 1.55,
+  double codeBlockRadius = 12,
+}) {
+  final baseText = theme.textTheme.bodyMedium?.copyWith(
+    color: mate.textPrimary,
+    height: lineHeight,
+  );
+  return MarkdownStyleSheet(
+    a: TextStyle(color: mate.accent, decoration: TextDecoration.underline),
+    p: baseText,
+    pPadding: EdgeInsets.zero,
+    code: theme.textTheme.bodySmall?.copyWith(
+      fontFamily: 'Menlo',
+      fontSize: 12.5,
+      backgroundColor: mate.bgSurface2,
+      color: mate.textPrimary,
+    ),
+    h1: theme.textTheme.headlineSmall?.copyWith(
+      color: mate.textPrimary,
+      fontWeight: FontWeight.w700,
+    ),
+    h2: theme.textTheme.titleLarge?.copyWith(
+      color: mate.textPrimary,
+      fontWeight: FontWeight.w700,
+    ),
+    h3: theme.textTheme.titleMedium?.copyWith(
+      color: mate.textPrimary,
+      fontWeight: FontWeight.w600,
+    ),
+    h4: theme.textTheme.titleSmall?.copyWith(
+      color: mate.textPrimary,
+      fontWeight: FontWeight.w600,
+    ),
+    h5: theme.textTheme.bodyLarge?.copyWith(
+      color: mate.textPrimary,
+      fontWeight: FontWeight.w600,
+    ),
+    h6: theme.textTheme.bodyMedium?.copyWith(
+      color: mate.textSecondary,
+      fontWeight: FontWeight.w600,
+    ),
+    em: const TextStyle(fontStyle: FontStyle.italic),
+    strong: const TextStyle(fontWeight: FontWeight.w700),
+    del: const TextStyle(decoration: TextDecoration.lineThrough),
+    blockquote: baseText?.copyWith(color: mate.textSecondary),
+    listBullet: baseText,
+    tableHead: baseText?.copyWith(fontWeight: FontWeight.w600),
+    tableBody: baseText,
+    tableBorder: TableBorder.all(color: mate.border, width: 1),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    blockquoteDecoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(color: mate.accent, width: 3),
+      ),
+    ),
+    codeblockPadding: const EdgeInsets.all(12),
+    codeblockDecoration: BoxDecoration(
+      color: mate.bgSurface2,
+      borderRadius: BorderRadius.circular(codeBlockRadius),
+      border: Border.all(color: mate.border),
+    ),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: mate.border, width: 1)),
+    ),
+  );
+}
 
 /// Custom Markdown code-block builder adding a language header bar,
 /// per-block Copy button, Run in Terminal for shell snippets, and

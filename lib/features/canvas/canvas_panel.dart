@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:desktop_webview_window/desktop_webview_window.dart' as dww;
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:path/path.dart' as p;
@@ -315,17 +315,10 @@ class _CanvasPanelState extends State<CanvasPanel> {
           child: MarkdownBody(
             data: _editorController.text,
             selectable: true,
-            styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-              p: theme.textTheme.bodyMedium?.copyWith(
-                color: mate.textPrimary,
-                height: 1.5,
-              ),
-              code: TextStyle(
-                fontFamily: 'Menlo',
-                fontSize: 12,
-                backgroundColor: mate.bgSurface2,
-                color: mate.textPrimary,
-              ),
+            styleSheet: buildMateMarkdownStyleSheet(
+              theme,
+              mate,
+              lineHeight: 1.5,
             ),
           ),
         ),
