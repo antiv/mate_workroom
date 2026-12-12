@@ -355,6 +355,88 @@ class MateApiClient {
     return UsageLogsResponse.fromJson(json);
   }
 
+  /// Fetches all paginated usage logs across the requested [hours] window
+  /// (using `limit: 1000` per page, up to [maxPages] pages in parallel) so
+  /// totals and model breakdowns match the full period rather than page 1 only.
+  Future<UsageLogsResponse> listAllUsageLogs({
+    int hours = 24,
+    int pageSize = 1000,
+    int maxPages = 15,
+    String? agentName,
+  }) async {
+    final first = await listUsageLogs(
+      hours: hours,
+      limit: pageSize,
+      page: 1,
+      agentName: agentName,
+    );
+    if (first.totalPages <= 1) return first;
+
+    final lastPage = first.totalPages > maxPages ? maxPages : first.totalPages;
+    final remaining = await Future.wait([
+      for (var p = 2; p <= lastPage; p++)
+        listUsageLogs(
+          hours: hours,
+          limit: pageSize,
+          page: p,
+          agentName: agentName,
+        ),
+    ]);
+    final allLogs = <UsageLogEntry>[
+      ...first.logs,
+      for (final r in remaining) ...r.logs,
+    ];
+    return UsageLogsResponse(
+      logs: allLogs,
+      totalCount: first.totalCount,
+      page: 1,
+      totalPages: first.totalPages,
+    );
+  }
+
+  /// `GET /dashboard/api/rate-limits?scope=user` + `/dashboard/api/rate-limits/usage`
+  /// — fetches the connected user's configured rate limits & current usage.
+  /// Returns `null` when no user rate limit is configured or when the caller
+  /// does not have permission (e.g. non-admin 403 on older MATE servers).
+  Future<UserRateLimitStatus?> getUserRateLimitStatus(String userId) async {
+    if (userId.trim().isEmpty) return null;
+    try {
+      final raw = await _sendJson(
+        'GET',
+        '/dashboard/api/rate-limits',
+        queryParameters: const {'scope': 'user'},
+      );
+      if (raw is! Map<String, dynamic>) return null;
+      final configs = raw['configs'];
+      if (configs is! List) return null;
+
+      UserRateLimitConfig? matched;
+      for (final item in configs.whereType<Map<String, dynamic>>()) {
+        final cfg = UserRateLimitConfig.fromJson(item);
+        if (cfg.scope == 'user' && cfg.scopeId == userId) {
+          matched = cfg;
+          break;
+        }
+      }
+      if (matched == null || !matched.hasAnyLimit) return null;
+
+      final usageRaw = await _sendJson(
+        'GET',
+        '/dashboard/api/rate-limits/usage',
+        queryParameters: {'user_id': userId},
+      );
+      final usage = usageRaw is Map<String, dynamic>
+          ? RateLimitUsageSnapshot.fromJson(usageRaw)
+          : const RateLimitUsageSnapshot();
+      return UserRateLimitStatus(config: matched, usage: usage);
+    } on ApiException catch (e) {
+      if (e.statusCode == 403 || e.statusCode == 404) return null;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Streams chat events from `POST /run_sse`, supporting both text messages
   /// and `function_response` continuations with optional `client_tools`.
   Stream<ChatEvent> runSse({

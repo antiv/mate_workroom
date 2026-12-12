@@ -195,6 +195,8 @@ class UsageLogEntry {
     required this.promptTokens,
     required this.responseTokens,
     this.thoughtsTokens = 0,
+    this.toolUseTokens = 0,
+    this.userId,
     this.costUsd,
     this.status,
     this.timestamp,
@@ -206,11 +208,14 @@ class UsageLogEntry {
   final int promptTokens;
   final int responseTokens;
   final int thoughtsTokens;
+  final int toolUseTokens;
+  final String? userId;
   final double? costUsd;
   final String? status;
   final DateTime? timestamp;
 
-  int get totalTokens => promptTokens + responseTokens + thoughtsTokens;
+  int get totalTokens =>
+      promptTokens + responseTokens + thoughtsTokens + toolUseTokens;
 
   factory UsageLogEntry.fromJson(Map<String, dynamic> json) {
     return UsageLogEntry(
@@ -220,6 +225,8 @@ class UsageLogEntry {
       promptTokens: (json['prompt_tokens'] as num?)?.toInt() ?? 0,
       responseTokens: (json['response_tokens'] as num?)?.toInt() ?? 0,
       thoughtsTokens: (json['thoughts_tokens'] as num?)?.toInt() ?? 0,
+      toolUseTokens: (json['tool_use_tokens'] as num?)?.toInt() ?? 0,
+      userId: json['user_id'] as String?,
       costUsd: (json['cost_usd'] as num?)?.toDouble(),
       status: json['status'] as String?,
       timestamp: json['timestamp'] is String
@@ -250,18 +257,53 @@ class UsageLogsResponse {
   double get totalCostUsd =>
       logs.fold<double>(0, (sum, e) => sum + (e.costUsd ?? 0));
 
+  /// Filters [logs] client-side to entries within [window] ending at [now]
+  /// and optionally to a specific [userId] (so admins see their own usage
+  /// matching their user rate limits instead of all workspace users).
+  UsageLogsResponse filterByDuration(
+    Duration window, {
+    DateTime? now,
+    String? userId,
+  }) {
+    final cutoff = (now ?? DateTime.now()).toUtc().subtract(window);
+    final targetUser = userId?.trim();
+    final filtered = logs.where((e) {
+      if (e.timestamp != null && e.timestamp!.toUtc().isBefore(cutoff)) {
+        return false;
+      }
+      if (targetUser != null &&
+          targetUser.isNotEmpty &&
+          e.userId != null &&
+          e.userId!.isNotEmpty &&
+          e.userId != targetUser) {
+        return false;
+      }
+      return true;
+    }).toList(growable: false);
+    final wasTrimmed = filtered.length < logs.length;
+    return UsageLogsResponse(
+      logs: filtered,
+      totalCount: wasTrimmed ? filtered.length : totalCount,
+      page: page,
+      totalPages: wasTrimmed ? 1 : totalPages,
+    );
+  }
+
   factory UsageLogsResponse.fromJson(Map<String, dynamic> json) {
     final rawLogs = json['logs'];
     final pagination = json['pagination'];
-    final totalCount = pagination is Map<String, dynamic>
-        ? (pagination['total_count'] as num?)?.toInt()
-        : (json['total_count'] as num?)?.toInt();
-    final page = pagination is Map<String, dynamic>
-        ? (pagination['page'] as num?)?.toInt()
-        : (json['page'] as num?)?.toInt();
-    final totalPages = pagination is Map<String, dynamic>
-        ? (pagination['total_pages'] as num?)?.toInt()
-        : (json['total_pages'] as num?)?.toInt();
+    final totalCount = (json['total_records'] as num?)?.toInt() ??
+        (pagination is Map<String, dynamic>
+            ? (pagination['total_count'] as num?)?.toInt()
+            : (json['total_count'] as num?)?.toInt());
+    final page = (json['current_page'] as num?)?.toInt() ??
+        (pagination is Map<String, dynamic>
+            ? (pagination['page'] as num?)?.toInt()
+            : (json['page'] as num?)?.toInt());
+    final totalPages = (json['total_pages'] as num?)?.toInt() ??
+        (pagination is Map<String, dynamic>
+            ? (pagination['total_pages'] as num?)?.toInt()
+            : null);
     final entries = rawLogs is List
         ? rawLogs
             .whereType<Map<String, dynamic>>()
@@ -275,4 +317,93 @@ class UsageLogsResponse {
       totalPages: totalPages ?? 1,
     );
   }
+}
+
+class UserRateLimitConfig {
+  const UserRateLimitConfig({
+    required this.scope,
+    required this.scopeId,
+    this.requestsPerMinute,
+    this.tokensPerHour,
+    this.tokensPerDay,
+    this.tokensPerMonth,
+    this.maxTokensPerRequest,
+    this.usdPerDay,
+    this.usdPerMonth,
+    this.actionOnLimit = 'block',
+  });
+
+  final String scope;
+  final String scopeId;
+  final int? requestsPerMinute;
+  final int? tokensPerHour;
+  final int? tokensPerDay;
+  final int? tokensPerMonth;
+  final int? maxTokensPerRequest;
+  final double? usdPerDay;
+  final double? usdPerMonth;
+  final String actionOnLimit;
+
+  bool get hasAnyLimit =>
+      requestsPerMinute != null ||
+      tokensPerHour != null ||
+      tokensPerDay != null ||
+      tokensPerMonth != null ||
+      maxTokensPerRequest != null ||
+      usdPerDay != null ||
+      usdPerMonth != null;
+
+  factory UserRateLimitConfig.fromJson(Map<String, dynamic> json) {
+    return UserRateLimitConfig(
+      scope: (json['scope'] as String?) ?? 'user',
+      scopeId: (json['scope_id'] as String?) ?? '',
+      requestsPerMinute: (json['requests_per_minute'] as num?)?.toInt(),
+      tokensPerHour: (json['tokens_per_hour'] as num?)?.toInt(),
+      tokensPerDay: (json['tokens_per_day'] as num?)?.toInt(),
+      tokensPerMonth: (json['tokens_per_month'] as num?)?.toInt(),
+      maxTokensPerRequest: (json['max_tokens_per_request'] as num?)?.toInt(),
+      usdPerDay: (json['usd_per_day'] as num?)?.toDouble(),
+      usdPerMonth: (json['usd_per_month'] as num?)?.toDouble(),
+      actionOnLimit: (json['action_on_limit'] as String?) ?? 'block',
+    );
+  }
+}
+
+class RateLimitUsageSnapshot {
+  const RateLimitUsageSnapshot({
+    this.requestsLastMin = 0,
+    this.tokensLastHour = 0,
+    this.tokensLastDay = 0,
+    this.tokensLastMonth = 0,
+    this.usdLastDay = 0,
+    this.usdLastMonth = 0,
+  });
+
+  final int requestsLastMin;
+  final int tokensLastHour;
+  final int tokensLastDay;
+  final int tokensLastMonth;
+  final double usdLastDay;
+  final double usdLastMonth;
+
+  factory RateLimitUsageSnapshot.fromJson(Map<String, dynamic> json) {
+    return RateLimitUsageSnapshot(
+      requestsLastMin: (json['requests_last_min'] as num?)?.toInt() ?? 0,
+      tokensLastHour: (json['tokens_last_hour'] as num?)?.toInt() ?? 0,
+      tokensLastDay: (json['tokens_last_day'] as num?)?.toInt() ?? 0,
+      tokensLastMonth: (json['tokens_last_month'] as num?)?.toInt() ?? 0,
+      usdLastDay: (json['usd_last_day'] as num?)?.toDouble() ?? 0,
+      usdLastMonth: (json['usd_last_month'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+class UserRateLimitStatus {
+  const UserRateLimitStatus({
+    required this.config,
+    required this.usage,
+  });
+
+  final UserRateLimitConfig config;
+  final RateLimitUsageSnapshot usage;
 }

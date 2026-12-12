@@ -468,5 +468,142 @@ void main() {
         1,
       );
     });
+
+    test('v1.6: UsageLogsResponse.filterByDuration filters 24h / 7d / 30d windows', () {
+      final now = DateTime.utc(2026, 12, 12, 18, 0, 0);
+      final resp = UsageLogsResponse(
+        logs: [
+          UsageLogEntry(
+            id: 1,
+            agentName: 'root',
+            modelName: 'gemini-2.5-pro',
+            promptTokens: 100,
+            responseTokens: 50,
+            thoughtsTokens: 0,
+            costUsd: 0.01,
+            timestamp: now.subtract(const Duration(hours: 3)),
+          ),
+          UsageLogEntry(
+            id: 2,
+            agentName: 'root',
+            modelName: 'gemini-2.5-pro',
+            promptTokens: 200,
+            responseTokens: 100,
+            thoughtsTokens: 0,
+            costUsd: 0.02,
+            timestamp: now.subtract(const Duration(days: 3)),
+          ),
+          UsageLogEntry(
+            id: 3,
+            agentName: 'root',
+            modelName: 'gemini-2.5-flash',
+            promptTokens: 400,
+            responseTokens: 200,
+            thoughtsTokens: 0,
+            costUsd: 0.05,
+            timestamp: now.subtract(const Duration(days: 15)),
+          ),
+        ],
+        totalCount: 3,
+        page: 1,
+        totalPages: 1,
+      );
+
+      final last24h = resp.filterByDuration(const Duration(hours: 24), now: now);
+      expect(last24h.logs.length, 1);
+      expect(last24h.totalCount, 1);
+      expect(last24h.totalTokens, 150);
+      expect(last24h.totalCostUsd, closeTo(0.01, 0.0001));
+
+      final last7d = resp.filterByDuration(const Duration(hours: 168), now: now);
+      expect(last7d.logs.length, 2);
+      expect(last7d.totalCount, 2);
+      expect(last7d.totalTokens, 450);
+
+      final last30d = resp.filterByDuration(const Duration(hours: 720), now: now);
+      expect(last30d.logs.length, 3);
+      expect(last30d.totalCount, 3);
+      expect(last30d.totalTokens, 1050);
+    });
+
+    test('v1.6: getUserRateLimitStatus fetches user config and usage snapshot',
+        () async {
+      final storage = InMemoryTokenStorage();
+      await storage.write(
+        'srv',
+        const TokenPair(accessToken: 'at', refreshToken: 'rt'),
+      );
+      final mockHttp = MockClient((req) async {
+        if (req.url.path == '/dashboard/api/rate-limits' &&
+            req.url.queryParameters['scope'] == 'user') {
+          return http.Response(
+            jsonEncode({
+              'configs': [
+                {
+                  'scope': 'user',
+                  'scope_id': 'ivan@corp.com',
+                  'requests_per_minute': 20,
+                  'tokens_per_day': 100000,
+                  'usd_per_day': 5.0,
+                  'action_on_limit': 'block',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/dashboard/api/rate-limits/usage' &&
+            req.url.queryParameters['user_id'] == 'ivan@corp.com') {
+          return http.Response(
+            jsonEncode({
+              'requests_last_min': 4,
+              'tokens_last_day': 25000,
+              'usd_last_day': 1.25,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final client = MateApiClient(
+        serverId: 'srv',
+        baseUri: Uri.parse('http://localhost:8000'),
+        workspaceId: 1,
+        tokenStorage: storage,
+        httpClient: mockHttp,
+      );
+
+      final status = await client.getUserRateLimitStatus('ivan@corp.com');
+      expect(status, isNotNull);
+      expect(status!.config.requestsPerMinute, 20);
+      expect(status.config.tokensPerDay, 100000);
+      expect(status.config.usdPerDay, 5.0);
+      expect(status.usage.requestsLastMin, 4);
+      expect(status.usage.tokensLastDay, 25000);
+      expect(status.usage.usdLastDay, closeTo(1.25, 0.001));
+
+      // Unknown user returns null gracefully
+      final none = await client.getUserRateLimitStatus('other@corp.com');
+      expect(none, isNull);
+    });
+
+    test('v1.6: getUserRateLimitStatus returns null gracefully on 403',
+        () async {
+      final storage = InMemoryTokenStorage();
+      await storage.write(
+        'srv',
+        const TokenPair(accessToken: 'at', refreshToken: 'rt'),
+      );
+      final mockHttp = MockClient((_) async => http.Response('{"detail":"Admin access required"}', 403));
+      final client = MateApiClient(
+        serverId: 'srv',
+        baseUri: Uri.parse('http://localhost:8000'),
+        workspaceId: 1,
+        tokenStorage: storage,
+        httpClient: mockHttp,
+      );
+      expect(await client.getUserRateLimitStatus('member@corp.com'), isNull);
+    });
   });
 }

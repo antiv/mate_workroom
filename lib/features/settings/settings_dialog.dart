@@ -37,9 +37,11 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
 
   // Usage state
   int _usageHours = 24;
+  int _usageRequestSeq = 0;
   bool _loadingUsage = false;
   String? _usageError;
   UsageLogsResponse? _usage;
+  UserRateLimitStatus? _rateLimitStatus;
 
   Future<void> _loadApps() async {
     final client = ref.read(authProvider).apiClient;
@@ -85,23 +87,39 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
   }
 
   Future<void> _loadUsage([int? hours]) async {
-    final client = ref.read(authProvider).apiClient;
+    final auth = ref.read(authProvider);
+    final client = auth.apiClient;
     if (client == null) return;
     final targetHours = hours ?? _usageHours;
+    final seq = ++_usageRequestSeq;
     setState(() {
       _usageHours = targetHours;
       _loadingUsage = true;
       _usageError = null;
     });
     try {
-      final resp = await client.listUsageLogs(hours: targetHours, limit: 200);
-      if (!mounted) return;
+      final userId = auth.me?.userId ?? '';
+      final results = await Future.wait([
+        client.listAllUsageLogs(hours: targetHours),
+        if (userId.isNotEmpty)
+          client.getUserRateLimitStatus(userId)
+        else
+          Future<UserRateLimitStatus?>.value(null),
+      ]);
+      if (!mounted || seq != _usageRequestSeq) return;
+      final resp = results[0] as UsageLogsResponse;
+      final limits = results[1] as UserRateLimitStatus?;
+      final filtered = resp.filterByDuration(
+        Duration(hours: targetHours),
+        userId: userId.isNotEmpty ? userId : null,
+      );
       setState(() {
-        _usage = resp;
+        _usage = filtered;
+        _rateLimitStatus = limits;
         _loadingUsage = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _usageRequestSeq) return;
       setState(() {
         _usageError = e.toString();
         _loadingUsage = false;
@@ -699,19 +717,24 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                 style: theme.textTheme.bodySmall?.copyWith(color: mate.danger),
               ),
             )
-          else if (usage == null || usage.logs.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 28),
-              child: Center(
-                child: Text(
-                  'No usage logs recorded in this period.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: mate.textSecondary,
+          else ...[
+            if (_rateLimitStatus != null) ...[
+              _buildRateLimitsCard(context, _rateLimitStatus!),
+              const SizedBox(height: 18),
+            ],
+            if (usage == null || usage.logs.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                    'No usage logs recorded in this period.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: mate.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            )
-          else ...[
+              )
+            else ...[
             Row(
               children: [
                 Expanded(
@@ -823,6 +846,168 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   ],
                 ),
               ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRateLimitsCard(
+    BuildContext context,
+    UserRateLimitStatus status,
+  ) {
+    final mate = context.mate;
+    final theme = Theme.of(context);
+    final cfg = status.config;
+    final u = status.usage;
+
+    final rows = <({String label, String valueLabel, double ratio})>[];
+    if (cfg.requestsPerMinute != null && cfg.requestsPerMinute! > 0) {
+      rows.add((
+        label: 'Requests / min',
+        valueLabel: '${u.requestsLastMin} / ${cfg.requestsPerMinute}',
+        ratio: u.requestsLastMin / cfg.requestsPerMinute!,
+      ));
+    }
+    if (cfg.tokensPerHour != null && cfg.tokensPerHour! > 0) {
+      rows.add((
+        label: 'Tokens / hour',
+        valueLabel:
+            '${_formatCompactInt(u.tokensLastHour)} / ${_formatCompactInt(cfg.tokensPerHour!)}',
+        ratio: u.tokensLastHour / cfg.tokensPerHour!,
+      ));
+    }
+    if (cfg.tokensPerDay != null && cfg.tokensPerDay! > 0) {
+      rows.add((
+        label: 'Tokens / day',
+        valueLabel:
+            '${_formatCompactInt(u.tokensLastDay)} / ${_formatCompactInt(cfg.tokensPerDay!)}',
+        ratio: u.tokensLastDay / cfg.tokensPerDay!,
+      ));
+    }
+    if (cfg.tokensPerMonth != null && cfg.tokensPerMonth! > 0) {
+      rows.add((
+        label: 'Tokens / month',
+        valueLabel:
+            '${_formatCompactInt(u.tokensLastMonth)} / ${_formatCompactInt(cfg.tokensPerMonth!)}',
+        ratio: u.tokensLastMonth / cfg.tokensPerMonth!,
+      ));
+    }
+    if (cfg.usdPerDay != null && cfg.usdPerDay! > 0) {
+      rows.add((
+        label: 'Budget / day',
+        valueLabel:
+            '\$${u.usdLastDay.toStringAsFixed(2)} / \$${cfg.usdPerDay!.toStringAsFixed(2)}',
+        ratio: u.usdLastDay / cfg.usdPerDay!,
+      ));
+    }
+    if (cfg.usdPerMonth != null && cfg.usdPerMonth! > 0) {
+      rows.add((
+        label: 'Budget / month',
+        valueLabel:
+            '\$${u.usdLastMonth.toStringAsFixed(2)} / \$${cfg.usdPerMonth!.toStringAsFixed(2)}',
+        ratio: u.usdLastMonth / cfg.usdPerMonth!,
+      ));
+    }
+
+    final actionLabel = switch (cfg.actionOnLimit.toLowerCase()) {
+      'warn' => 'Warn only',
+      'throttle' => 'Throttle',
+      _ => 'Block on limit',
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: mate.bgSurface2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: mate.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.speed_rounded, size: 15, color: mate.accent),
+              const SizedBox(width: 6),
+              const _SectionLabel('ACTIVE RATE LIMITS'),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: mate.bgSurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: mate.border),
+                ),
+                child: Text(
+                  actionLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: mate.textSecondary,
+                    fontSize: 10.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (rows.isNotEmpty) const SizedBox(height: 12),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final r = rows[i];
+                final pct = (r.ratio * 100).round();
+                final barColor = r.ratio >= 1.0
+                    ? mate.danger
+                    : (r.ratio >= 0.8 ? const Color(0xFFD29922) : mate.accent);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          r.label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mate.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${r.valueLabel} ($pct%)',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: r.ratio >= 1.0
+                                ? mate.danger
+                                : mate.textSecondary,
+                            fontFamily: 'Menlo',
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: r.ratio.clamp(0.0, 1.0),
+                        minHeight: 5,
+                        backgroundColor: mate.bgSurface,
+                        valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+          if (cfg.maxTokensPerRequest != null &&
+              cfg.maxTokensPerRequest! > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Max tokens per request: ${_formatCompactInt(cfg.maxTokensPerRequest!)}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: mate.textTertiary,
+              ),
+            ),
           ],
         ],
       ),
