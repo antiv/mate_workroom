@@ -13,6 +13,8 @@ Future<void> showCommandPaletteDialog(
   required VoidCallback onNewChat,
   required VoidCallback onOpenInbox,
   required VoidCallback onOpenSettings,
+  VoidCallback? onToggleTerminal,
+  VoidCallback? onToggleCanvas,
   required ValueChanged<AgentInfo> onSelectAgent,
   required ValueChanged<String> onOpenSession,
 }) {
@@ -22,6 +24,8 @@ Future<void> showCommandPaletteDialog(
       onNewChat: onNewChat,
       onOpenInbox: onOpenInbox,
       onOpenSettings: onOpenSettings,
+      onToggleTerminal: onToggleTerminal,
+      onToggleCanvas: onToggleCanvas,
       onSelectAgent: onSelectAgent,
       onOpenSession: onOpenSession,
     ),
@@ -33,6 +37,8 @@ class _CommandPaletteDialog extends ConsumerStatefulWidget {
     required this.onNewChat,
     required this.onOpenInbox,
     required this.onOpenSettings,
+    this.onToggleTerminal,
+    this.onToggleCanvas,
     required this.onSelectAgent,
     required this.onOpenSession,
   });
@@ -40,6 +46,8 @@ class _CommandPaletteDialog extends ConsumerStatefulWidget {
   final VoidCallback onNewChat;
   final VoidCallback onOpenInbox;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onToggleTerminal;
+  final VoidCallback? onToggleCanvas;
   final ValueChanged<AgentInfo> onSelectAgent;
   final ValueChanged<String> onOpenSession;
 
@@ -192,6 +200,26 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
                         widget.onOpenInbox();
                       },
                     ),
+                    if (widget.onToggleTerminal != null)
+                      _PaletteRow(
+                        icon: Icons.terminal_rounded,
+                        label: 'Toggle Terminal',
+                        shortcut: '⌘J',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onToggleTerminal!();
+                        },
+                      ),
+                    if (widget.onToggleCanvas != null)
+                      _PaletteRow(
+                        icon: Icons.draw_rounded,
+                        label: 'Toggle Canvas & Live Preview',
+                        shortcut: '⌘E',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onToggleCanvas!();
+                        },
+                      ),
                     _PaletteRow(
                       icon: Icons.settings_outlined,
                       label: 'Open Settings',

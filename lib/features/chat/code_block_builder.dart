@@ -7,12 +7,44 @@ import '../../core/theme/mate_theme.dart';
 import 'syntax_highlighter.dart';
 
 /// Custom Markdown code-block builder adding a language header bar,
-/// per-block Copy button, and clean monospace styling.
+/// per-block Copy button, Run in Terminal for shell snippets, and
+/// Open in Canvas / Live Preview for web, diagram, and code blocks.
 class MateCodeBlockBuilder extends MarkdownElementBuilder {
-  MateCodeBlockBuilder(this.context, {this.onPreviewHtml});
+  MateCodeBlockBuilder(
+    this.context, {
+    this.onPreviewHtml,
+    this.onOpenCanvas,
+    this.onRunInTerminal,
+  });
 
   final BuildContext context;
   final void Function(String language, String code)? onPreviewHtml;
+  final void Function(String language, String code)? onOpenCanvas;
+  final void Function(String language, String code)? onRunInTerminal;
+
+  static const Set<String> shellLanguages = {
+    'bash',
+    'sh',
+    'zsh',
+    'shell',
+    'powershell',
+    'ps1',
+    'pwsh',
+    'cmd',
+    'bat',
+    'batch',
+  };
+
+  static const Set<String> livePreviewLanguages = {
+    'html',
+    'htm',
+    'svg',
+    'mermaid',
+    'markdown',
+    'md',
+    'css',
+    'json',
+  };
 
   @override
   Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
@@ -27,13 +59,25 @@ class MateCodeBlockBuilder extends MarkdownElementBuilder {
         : 'code';
     final cleanCode =
         text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
-    final canPreview = onPreviewHtml != null &&
-        const {'html', 'htm', 'svg'}.contains(language.toLowerCase());
+    final lowerLang = language.toLowerCase();
+
+    final canRunShell =
+        onRunInTerminal != null && shellLanguages.contains(lowerLang);
+    final isLiveCanvas = livePreviewLanguages.contains(lowerLang);
+    final hasCanvas = onOpenCanvas != null;
+    final canLegacyPreview = !hasCanvas &&
+        onPreviewHtml != null &&
+        const {'html', 'htm', 'svg'}.contains(lowerLang);
 
     return _CodeBlockCard(
       language: language.isEmpty ? 'code' : language,
       code: cleanCode,
-      onPreview: canPreview ? () => onPreviewHtml!(language, cleanCode) : null,
+      onRunInTerminal:
+          canRunShell ? () => onRunInTerminal!(language, cleanCode) : null,
+      onOpenCanvas: hasCanvas
+          ? () => onOpenCanvas!(language.isEmpty ? 'code' : language, cleanCode)
+          : (canLegacyPreview ? () => onPreviewHtml!(language, cleanCode) : null),
+      canvasLabel: isLiveCanvas ? 'Preview' : 'Canvas',
     );
   }
 }
@@ -42,12 +86,16 @@ class _CodeBlockCard extends StatefulWidget {
   const _CodeBlockCard({
     required this.language,
     required this.code,
-    this.onPreview,
+    this.onRunInTerminal,
+    this.onOpenCanvas,
+    this.canvasLabel = 'Canvas',
   });
 
   final String language;
   final String code;
-  final VoidCallback? onPreview;
+  final VoidCallback? onRunInTerminal;
+  final VoidCallback? onOpenCanvas;
+  final String canvasLabel;
 
   @override
   State<_CodeBlockCard> createState() => _CodeBlockCardState();
@@ -97,10 +145,10 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                   ),
                 ),
                 const Spacer(),
-                if (widget.onPreview != null) ...[
+                if (widget.onRunInTerminal != null) ...[
                   InkWell(
                     borderRadius: BorderRadius.circular(6),
-                    onTap: widget.onPreview,
+                    onTap: widget.onRunInTerminal,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -110,13 +158,46 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.play_arrow_rounded,
+                            Icons.terminal_rounded,
+                            size: 13,
+                            color: mate.accent2,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            'Run',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: mate.accent2,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (widget.onOpenCanvas != null) ...[
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: widget.onOpenCanvas,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            widget.canvasLabel == 'Preview'
+                                ? Icons.play_arrow_rounded
+                                : Icons.edit_note_rounded,
                             size: 14,
                             color: mate.accent,
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            'Preview',
+                            widget.canvasLabel,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: mate.accent,
                               fontWeight: FontWeight.w600,

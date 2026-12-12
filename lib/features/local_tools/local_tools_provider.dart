@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/chat_models.dart';
 import '../servers/server_providers.dart';
+import '../terminal/terminal_provider.dart';
 import 'allowed_folders_service.dart';
 import 'code_executor_service.dart';
 import 'local_tools_limits.dart';
@@ -536,6 +537,12 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
         workingDirectory: workDir,
         timeoutSeconds: timeout,
       );
+      ref.read(terminalProvider.notifier).recordAgentExecution(
+            language: language,
+            code: code,
+            result: res,
+            workingDirectory: workDir,
+          );
       return res.toJson();
     }
 

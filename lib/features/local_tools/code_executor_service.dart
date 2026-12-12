@@ -45,15 +45,15 @@ class CodeExecutorService {
       declaration: makeClientToolDeclaration(
         name: runCodeToolName,
         description:
-            'Executes a Python, Node.js, Dart, Bash, or PowerShell code snippet locally inside an allowed folder with a timeout (max 30s) and returns stdout, stderr, and exit_code.',
+            'Executes a Python, Node.js, Dart, Bash, PowerShell, or Windows CMD snippet locally inside an allowed folder with a timeout (max 30s) and returns stdout, stderr, and exit_code. Output is also mirrored to the built-in Terminal panel.',
         parameters: {
           'type': 'object',
           'properties': {
             'language': {
               'type': 'string',
-              'enum': ['python', 'node', 'dart', 'bash', 'powershell'],
+              'enum': ['python', 'node', 'dart', 'bash', 'powershell', 'cmd'],
               'description':
-                  'Runtime language: python, node, dart, bash, or powershell.',
+                  'Runtime language: python, node, dart, bash, powershell, or cmd (Windows Command Prompt).',
             },
             'code': {
               'type': 'string',
@@ -77,8 +77,17 @@ class CodeExecutorService {
 
   static bool isRunnableFile(String filePath) {
     final ext = p.extension(filePath).toLowerCase();
-    return const {'.py', '.js', '.mjs', '.dart', '.sh', '.bash', '.ps1'}
-        .contains(ext);
+    return const {
+      '.py',
+      '.js',
+      '.mjs',
+      '.dart',
+      '.sh',
+      '.bash',
+      '.ps1',
+      '.bat',
+      '.cmd',
+    }.contains(ext);
   }
 
   static String get _pythonCommand => Platform.isWindows ? 'python' : 'python3';
@@ -92,12 +101,24 @@ class CodeExecutorService {
     int timeoutSeconds = 15,
   }) async {
     final lang = language.trim().toLowerCase();
+    if (lang == 'cmd' || lang == 'bat' || lang == 'batch') {
+      if (!Platform.isWindows) {
+        return const CodeExecutionResult(
+          exitCode: -1,
+          stdout: '',
+          stderr:
+              'Windows CMD ("cmd") is only available on Windows. Use "bash" or "powershell" on this OS.',
+          durationMs: 0,
+        );
+      }
+    }
     final (cmdName, ext) = switch (lang) {
       'python' || 'python3' || 'py' => (_pythonCommand, '.py'),
       'node' || 'js' || 'javascript' => ('node', '.mjs'),
       'dart' => ('dart', '.dart'),
       'bash' || 'sh' || 'shell' => ('bash', '.sh'),
       'powershell' || 'ps1' || 'pwsh' => (_powershellCommand, '.ps1'),
+      'cmd' || 'bat' || 'batch' => ('cmd.exe', '.bat'),
       _ => ('', ''),
     };
     if (cmdName.isEmpty) {
@@ -105,7 +126,7 @@ class CodeExecutorService {
         exitCode: -1,
         stdout: '',
         stderr:
-            'Unsupported language "$language". Supported: python, node, dart, bash, powershell.',
+            'Unsupported language "$language". Supported: python, node, dart, bash, powershell, cmd.',
         durationMs: 0,
       );
     }
@@ -119,6 +140,7 @@ class CodeExecutorService {
         '.ps1' => Platform.isWindows
             ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptFile.path]
             : ['-NoProfile', '-File', scriptFile.path],
+        '.bat' => ['/d', '/c', scriptFile.path],
         _ => [scriptFile.path],
       };
       return await _runProcess(
@@ -150,6 +172,9 @@ class CodeExecutorService {
               ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', filePath]
               : ['-NoProfile', '-File', filePath],
         ),
+      '.bat' || '.cmd' => Platform.isWindows
+          ? ('cmd.exe', ['/d', '/c', filePath])
+          : ('', const <String>[]),
       _ => ('', const <String>[]),
     };
     if (cmdName.isEmpty) {

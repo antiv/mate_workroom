@@ -20,6 +20,8 @@ import '../approvals/approvals_inbox_view.dart';
 import '../approvals/approvals_providers.dart';
 import '../automations/automations_provider.dart';
 import '../automations/automations_view.dart';
+import '../canvas/canvas_models.dart';
+import '../canvas/canvas_panel.dart';
 import '../help/help_dialog.dart';
 import '../local_tools/file_explorer_panel.dart';
 import '../local_tools/local_tools_dialog.dart';
@@ -29,6 +31,8 @@ import '../local_tools/tool_approval_dialog.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
 import '../settings/settings_dialog.dart';
+import '../terminal/terminal_panel.dart';
+import '../terminal/terminal_provider.dart';
 import 'artifacts_gallery_panel.dart';
 import 'chat_providers.dart';
 import 'code_block_builder.dart';
@@ -56,6 +60,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _showingFileExplorer = false;
   bool _showingArtifactsGallery = false;
   bool _showingBrowser = false;
+  bool _showingTerminal = false;
+  bool _showingCanvas = false;
+  CanvasDocument _canvasDocument = CanvasDocument.defaultStarter();
   String _browserUrl = '';
   bool _previewOpenedFromExplorer = false;
   bool _isDraggingFiles = false;
@@ -206,6 +213,89 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  void _toggleTerminal() {
+    if (!TerminalPanel.isSupported) return;
+    setState(() {
+      _showingTerminal = !_showingTerminal;
+      if (_showingTerminal) {
+        _showingBrowser = false;
+        _showingFileExplorer = false;
+        _showingArtifactsGallery = false;
+        _showingCanvas = false;
+        _showingInbox = false;
+        _showingAutomations = false;
+        ref.read(chatProvider.notifier).closePreview();
+      }
+    });
+  }
+
+  void _toggleCanvas() {
+    setState(() {
+      _showingCanvas = !_showingCanvas;
+      if (_showingCanvas) {
+        _showingBrowser = false;
+        _showingFileExplorer = false;
+        _showingArtifactsGallery = false;
+        _showingTerminal = false;
+        _showingInbox = false;
+        _showingAutomations = false;
+        if (_rightPanelWidth < 500) {
+          _rightPanelWidth = 540;
+        }
+        ref.read(chatProvider.notifier).closePreview();
+      }
+    });
+  }
+
+  void _openInCanvas(
+    String language,
+    String code, {
+    String? title,
+    String? filePath,
+  }) {
+    final norm = CanvasDocument.normalizeLanguage(language);
+    setState(() {
+      _canvasDocument = CanvasDocument(
+        title: title ?? CanvasDocument.defaultTitleFor(norm),
+        language: norm,
+        content: code,
+        filePath: filePath,
+      );
+      _showingCanvas = true;
+      _showingBrowser = false;
+      _showingFileExplorer = false;
+      _showingArtifactsGallery = false;
+      _showingTerminal = false;
+      _showingInbox = false;
+      _showingAutomations = false;
+      if (_rightPanelWidth < 500) {
+        _rightPanelWidth = 560;
+      }
+      ref.read(chatProvider.notifier).closePreview();
+    });
+  }
+
+  void _runInTerminal(String language, String code) {
+    if (!TerminalPanel.isSupported) return;
+    final folders = ref.read(localToolsProvider).allowedFolders;
+    setState(() {
+      _showingTerminal = true;
+      _showingBrowser = false;
+      _showingFileExplorer = false;
+      _showingArtifactsGallery = false;
+      _showingCanvas = false;
+      _showingInbox = false;
+      _showingAutomations = false;
+      ref.read(chatProvider.notifier).closePreview();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(terminalProvider.notifier)
+          .sendCommand(code, allowedFolders: folders);
+    });
+  }
+
   void _openCommandPalette() {
     final chatNotifier = ref.read(chatProvider.notifier);
     showCommandPaletteDialog(
@@ -219,6 +309,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ref.read(approvalsProvider.notifier).refresh();
       },
       onOpenSettings: () => showSettingsDialog(context),
+      onToggleTerminal: TerminalPanel.isSupported ? _toggleTerminal : null,
+      onToggleCanvas: _toggleCanvas,
       onSelectAgent: (agent) {
         setState(() => _showingInbox = false);
         chatNotifier.selectAgent(agent);
@@ -293,6 +385,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final approvals = ref.watch(approvalsProvider);
     final automations = ref.watch(automationsProvider);
     final localTools = ref.watch(localToolsProvider);
+    final terminalState = ref.watch(terminalProvider);
     final notifications = ref.watch(notificationsPollerProvider);
     final updateState = ref.watch(updateCheckerProvider);
 
@@ -416,6 +509,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             meta: isMac, control: !isMac): () {
           setState(() => _sidebarOpen = !_sidebarOpen);
         },
+        if (TerminalPanel.isSupported)
+          SingleActivator(LogicalKeyboardKey.keyJ,
+              meta: isMac, control: !isMac): _toggleTerminal,
+        SingleActivator(LogicalKeyboardKey.keyE,
+            meta: isMac, control: !isMac): _toggleCanvas,
         SingleActivator(LogicalKeyboardKey.comma,
             meta: isMac, control: !isMac): () => showSettingsDialog(context),
       },
@@ -595,6 +693,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   _browserUrl = auth.serverUrl;
                                 }
                                 _showingFileExplorer = false;
+                                _showingArtifactsGallery = false;
+                                _showingTerminal = false;
+                                _showingCanvas = false;
                                 chatNotifier.closePreview();
                               }
                             });
@@ -626,6 +727,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               if (_showingArtifactsGallery) {
                                 _showingBrowser = false;
                                 _showingFileExplorer = false;
+                                _showingTerminal = false;
+                                _showingCanvas = false;
                                 chatNotifier.closePreview();
                               }
                             });
@@ -652,10 +755,59 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               _showingFileExplorer = !_showingFileExplorer;
                               if (_showingFileExplorer) {
                                 _showingBrowser = false;
+                                _showingArtifactsGallery = false;
+                                _showingTerminal = false;
+                                _showingCanvas = false;
                                 chatNotifier.closePreview();
                               }
                             });
                           },
+                        ),
+                      if (!isCompact)
+                        IconButton(
+                          tooltip: 'Canvas & Live Preview (${isMac ? '⌘E' : 'Ctrl+E'})',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            Icons.draw_rounded,
+                            size: 18,
+                            color: _showingCanvas
+                                ? mate.accent
+                                : mate.textSecondary,
+                          ),
+                          onPressed: _toggleCanvas,
+                        ),
+                      if (TerminalPanel.isSupported && !isCompact)
+                        IconButton(
+                          tooltip: 'Terminal (${isMac ? '⌘J' : 'Ctrl+J'})',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: terminalState.unreadAgentCount > 0 &&
+                                  !_showingTerminal
+                              ? Badge(
+                                  label: Text(
+                                    '${terminalState.unreadAgentCount}',
+                                  ),
+                                  child: Icon(
+                                    Icons.terminal_rounded,
+                                    size: 18,
+                                    color: mate.textSecondary,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.terminal_rounded,
+                                  size: 18,
+                                  color: _showingTerminal
+                                      ? mate.accent
+                                      : mate.textSecondary,
+                                ),
+                          onPressed: _toggleTerminal,
                         ),
                       if (PlatformCapabilities.supportsLocalTools &&
                           !isCompact) ...[
@@ -981,18 +1133,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     }
                                   },
                                   onPreviewHtml: (lang, code) {
-                                    setState(() {
-                                      _showingFileExplorer = false;
-                                      _showingBrowser = false;
-                                      _previewOpenedFromExplorer = false;
-                                    });
-                                    chatNotifier.openPreview(
-                                      DocumentPreviewRequest(
-                                        title: 'Live ${lang.toUpperCase()} Preview',
-                                        htmlContent: code,
-                                      ),
-                                    );
+                                    _openInCanvas(lang, code);
                                   },
+                                  onOpenCanvas: _openInCanvas,
+                                  onRunInTerminal: TerminalPanel.isSupported
+                                      ? _runInTerminal
+                                      : null,
                                   onFeedback: (msgId, rating) =>
                                       chatNotifier.submitFeedback(
                                     messageId: msgId,
@@ -1328,6 +1474,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 _openArtifact(art);
               },
               onClose: () => setState(() => _showingArtifactsGallery = false),
+            ),
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              _showingTerminal &&
+              TerminalPanel.isSupported) ...[
+            _ResizeHandle(
+              onDragDelta: (dx) {
+                setState(() {
+                  _rightPanelWidth =
+                      (_rightPanelWidth - dx).clamp(300.0, 900.0);
+                });
+              },
+            ),
+            TerminalPanel(
+              width: _rightPanelWidth,
+              allowedFolders: localTools.allowedFolders,
+              onSendToChat: (snippet) {
+                final prefix = _inputController.text.isEmpty ? '' : '\n';
+                _inputController.text =
+                    '${_inputController.text}$prefix$snippet\n';
+                _inputFocusNode.requestFocus();
+              },
+              onClose: () => setState(() => _showingTerminal = false),
+            ),
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              _showingCanvas) ...[
+            _ResizeHandle(
+              onDragDelta: (dx) {
+                setState(() {
+                  _rightPanelWidth =
+                      (_rightPanelWidth - dx).clamp(340.0, 960.0);
+                });
+              },
+            ),
+            CanvasPanel(
+              width: _rightPanelWidth,
+              document: _canvasDocument,
+              onSendToChat: (snippet) {
+                final prefix = _inputController.text.isEmpty ? '' : '\n';
+                _inputController.text =
+                    '${_inputController.text}$prefix$snippet\n';
+                _inputFocusNode.requestFocus();
+              },
+              onRunInTerminal: TerminalPanel.isSupported ? _runInTerminal : null,
+              onClose: () => setState(() => _showingCanvas = false),
             ),
           ],
                   ],
@@ -2117,6 +2311,8 @@ class _MessageRow extends StatelessWidget {
     required this.onLocalFileTap,
     required this.onOpenWebUrl,
     required this.onPreviewHtml,
+    this.onOpenCanvas,
+    this.onRunInTerminal,
     required this.onFeedback,
     required this.onDecideInlineApproval,
   });
@@ -2128,6 +2324,8 @@ class _MessageRow extends StatelessWidget {
   final ValueChanged<String> onLocalFileTap;
   final ValueChanged<String> onOpenWebUrl;
   final void Function(String language, String code) onPreviewHtml;
+  final void Function(String language, String code)? onOpenCanvas;
+  final void Function(String language, String code)? onRunInTerminal;
   final void Function(String messageId, String rating) onFeedback;
   final void Function(String callId, bool confirmed) onDecideInlineApproval;
 
@@ -2501,6 +2699,8 @@ class _MessageRow extends StatelessWidget {
                       'code': MateCodeBlockBuilder(
                         context,
                         onPreviewHtml: onPreviewHtml,
+                        onOpenCanvas: onOpenCanvas,
+                        onRunInTerminal: onRunInTerminal,
                       ),
                     },
                     onTapLink: (text, href, title) {
