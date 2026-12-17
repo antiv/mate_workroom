@@ -110,6 +110,8 @@ class ChatState {
     this.isLoadingSessions = false,
     this.sessions = const [],
     this.selectedSession,
+    this.sessionEvents = const [],
+    this.detectedModelName,
     this.messages = const [],
     this.pendingAttachments = const [],
     this.isStreaming = false,
@@ -127,6 +129,8 @@ class ChatState {
   final bool isLoadingSessions;
   final List<SessionInfo> sessions;
   final SessionInfo? selectedSession;
+  final List<ChatEvent> sessionEvents;
+  final String? detectedModelName;
   final List<ChatMessageItem> messages;
   final List<ChatAttachment> pendingAttachments;
   final bool isStreaming;
@@ -171,6 +175,8 @@ class ChatState {
     bool? isLoadingSessions,
     List<SessionInfo>? sessions,
     SessionInfo? selectedSession,
+    List<ChatEvent>? sessionEvents,
+    String? detectedModelName,
     List<ChatMessageItem>? messages,
     List<ChatAttachment>? pendingAttachments,
     bool? isStreaming,
@@ -183,6 +189,7 @@ class ChatState {
     bool clearError = false,
     bool clearLastFailed = false,
     bool clearSelectedSession = false,
+    bool clearDetectedModel = false,
     bool clearPreview = false,
   }) {
     return ChatState(
@@ -194,6 +201,10 @@ class ChatState {
       selectedSession: clearSelectedSession
           ? null
           : (selectedSession ?? this.selectedSession),
+      sessionEvents: sessionEvents ?? this.sessionEvents,
+      detectedModelName: clearDetectedModel
+          ? null
+          : (detectedModelName ?? this.detectedModelName),
       messages: messages ?? this.messages,
       pendingAttachments: pendingAttachments ?? this.pendingAttachments,
       isStreaming: isStreaming ?? this.isStreaming,
@@ -334,6 +345,10 @@ class ChatNotifier extends Notifier<ChatState> {
         agents: filteredAgents,
         selectedAgent: nextAgent,
         clearSelectedSession: nextAgent?.name != currentAgent?.name,
+        clearDetectedModel: nextAgent?.name != currentAgent?.name,
+        sessionEvents: nextAgent?.name != currentAgent?.name
+            ? const []
+            : state.sessionEvents,
         messages:
             nextAgent?.name != currentAgent?.name ? const [] : state.messages,
       );
@@ -345,6 +360,7 @@ class ChatNotifier extends Notifier<ChatState> {
                 agentName: nextAgent.name,
               ),
         );
+        unawaited(_detectAgentModel(nextAgent.name));
         await loadSessionsForAgent(nextAgent.name);
       }
     } catch (e) {
@@ -365,6 +381,8 @@ class ChatNotifier extends Notifier<ChatState> {
       selectedAgent: agent,
       sessions: const [],
       clearSelectedSession: true,
+      clearDetectedModel: true,
+      sessionEvents: const [],
       messages: const [],
       pendingAttachments: const [],
       clearError: true,
@@ -375,7 +393,32 @@ class ChatNotifier extends Notifier<ChatState> {
             agentName: agent.name,
           ),
     );
+    unawaited(_detectAgentModel(agent.name));
     await loadSessionsForAgent(agent.name);
+  }
+
+  Future<void> _detectAgentModel(String agentName) async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      final resp = await client.listUsageLogs(
+        hours: 24 * 7,
+        limit: 5,
+        page: 1,
+        agentName: agentName,
+      );
+      for (final log in resp.logs) {
+        if (log.modelName.isNotEmpty && log.modelName != 'unknown') {
+          if (state.selectedAgent?.name == agentName &&
+              state.detectedModelName == null) {
+            state = state.copyWith(detectedModelName: log.modelName);
+          }
+          break;
+        }
+      }
+    } catch (_) {
+      // Non-fatal: model can still be detected from SSE/session events.
+    }
   }
 
   Future<void> loadSessionsForAgent(String agentName) async {
@@ -418,6 +461,7 @@ class ChatNotifier extends Notifier<ChatState> {
       state = state.copyWith(
         selectedSession: created,
         sessions: [created, ...state.sessions],
+        sessionEvents: const [],
         messages: const [],
         pendingAttachments: const [],
         clearError: true,
@@ -452,8 +496,17 @@ class ChatNotifier extends Notifier<ChatState> {
       final full = results[0] as SessionInfo;
       final ratings = results[1] as Map<String, String>;
       final messages = _eventsToMessages(full.events, ratings: ratings);
+      String? modelFromEvents;
+      for (final ev in full.events.reversed) {
+        if (ev.modelVersion != null && ev.modelVersion!.isNotEmpty) {
+          modelFromEvents = ev.modelVersion;
+          break;
+        }
+      }
       state = state.copyWith(
         selectedSession: full,
+        sessionEvents: full.events,
+        detectedModelName: modelFromEvents ?? state.detectedModelName,
         messages: messages,
       );
 
@@ -538,6 +591,7 @@ class ChatNotifier extends Notifier<ChatState> {
       state = state.copyWith(
         sessions: state.sessions.where((s) => s.id != sessionId).toList(),
         clearSelectedSession: isSelected,
+        sessionEvents: isSelected ? const [] : state.sessionEvents,
         messages: isSelected ? const [] : state.messages,
         clearError: true,
       );
@@ -627,8 +681,23 @@ class ChatNotifier extends Notifier<ChatState> {
     final nextDrafts = Map<String, String>.from(state.drafts)
       ..remove(state.currentDraftKey);
 
+    final inlineBytes = attachments.fold<int>(
+      0,
+      (sum, a) => sum + a.bytes.length,
+    );
+    final syntheticUserEvent = ChatEvent(
+      id: userMsg.id,
+      author: 'user',
+      role: 'user',
+      text: text,
+      inlineDataBytes: inlineBytes,
+      inlineDataCount: attachments.length,
+      timestamp: DateTime.now().millisecondsSinceEpoch / 1000.0,
+    );
+
     state = state.copyWith(
       messages: [...state.messages, userMsg],
+      sessionEvents: [...state.sessionEvents, syntheticUserEvent],
       pendingAttachments: const [],
       drafts: nextDrafts,
       clearError: true,
@@ -751,6 +820,16 @@ class ChatNotifier extends Notifier<ChatState> {
 
     _activeStreamSub = stream.listen(
       (event) {
+        if (!event.isPartial) {
+          state = state.copyWith(
+            sessionEvents: [...state.sessionEvents, event],
+            detectedModelName: (event.modelVersion != null &&
+                    event.modelVersion!.isNotEmpty)
+                ? event.modelVersion
+                : state.detectedModelName,
+          );
+        }
+
         if (event.errorMessage != null && event.errorMessage!.isNotEmpty) {
           state = state.copyWith(errorMessage: event.errorMessage);
         }
@@ -897,6 +976,11 @@ class ChatNotifier extends Notifier<ChatState> {
             : (filePath != null && isFileTool
                 ? '${call.name == 'local_write_file' ? 'Created' : 'Read'} ${p.basename(filePath)}'
                 : 'Local tool `${call.name}` returned (${result.keys.join(', ')})');
+        final fnResp = FunctionResponsePart(
+          id: call.id,
+          name: call.name,
+          response: result,
+        );
         state = state.copyWith(
           messages: [
             ...state.messages,
@@ -908,6 +992,16 @@ class ChatNotifier extends Notifier<ChatState> {
               localFilePath: isFileTool ? filePath : null,
             ),
           ],
+          sessionEvents: [
+            ...state.sessionEvents,
+            ChatEvent(
+              id: _nextId(),
+              author: 'user',
+              role: 'user',
+              functionResponses: [fnResp],
+              timestamp: DateTime.now().millisecondsSinceEpoch / 1000.0,
+            ),
+          ],
           activePreview: (call.name == 'local_write_file' && filePath != null)
               ? DocumentPreviewRequest(
                   title: p.basename(filePath),
@@ -915,13 +1009,7 @@ class ChatNotifier extends Notifier<ChatState> {
                 )
               : null,
         );
-        responseParts.add(
-          FunctionResponsePart(
-            id: call.id,
-            name: call.name,
-            response: result,
-          ).toRequestPart(),
-        );
+        responseParts.add(fnResp.toRequestPart());
       }
 
       await _runTurn(

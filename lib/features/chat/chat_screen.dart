@@ -37,6 +37,8 @@ import 'artifacts_gallery_panel.dart';
 import 'chat_providers.dart';
 import 'code_block_builder.dart';
 import 'command_palette_dialog.dart';
+import 'context_inspector_models.dart';
+import 'context_inspector_panel.dart';
 import 'document_preview_panel.dart';
 import 'embedded_browser_panel.dart';
 
@@ -62,6 +64,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _showingBrowser = false;
   bool _showingTerminal = false;
   bool _showingCanvas = false;
+  bool _showingContextInspector = false;
   CanvasDocument _canvasDocument = CanvasDocument.defaultStarter();
   String _browserUrl = '';
   bool _previewOpenedFromExplorer = false;
@@ -222,6 +225,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _showingFileExplorer = false;
         _showingArtifactsGallery = false;
         _showingCanvas = false;
+        _showingContextInspector = false;
         _showingInbox = false;
         _showingAutomations = false;
         ref.read(chatProvider.notifier).closePreview();
@@ -237,6 +241,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _showingFileExplorer = false;
         _showingArtifactsGallery = false;
         _showingTerminal = false;
+        _showingContextInspector = false;
         _showingInbox = false;
         _showingAutomations = false;
         if (_rightPanelWidth < 500) {
@@ -266,6 +271,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _showingFileExplorer = false;
       _showingArtifactsGallery = false;
       _showingTerminal = false;
+      _showingContextInspector = false;
       _showingInbox = false;
       _showingAutomations = false;
       if (_rightPanelWidth < 500) {
@@ -284,6 +290,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _showingFileExplorer = false;
       _showingArtifactsGallery = false;
       _showingCanvas = false;
+      _showingContextInspector = false;
       _showingInbox = false;
       _showingAutomations = false;
       ref.read(chatProvider.notifier).closePreview();
@@ -496,6 +503,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     final isMac = Platform.isMacOS;
+    final contextSnapshot = ContextInspectorAnalyzer.analyze(
+      events: chat.sessionEvents,
+      clientTools: localTools.activeDeclarations,
+      modelName: chat.detectedModelName,
+    );
     return CallbackShortcuts(
       bindings: {
         SingleActivator(LogicalKeyboardKey.keyK,
@@ -669,6 +681,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         icon: const Icon(Icons.search_rounded, size: 18),
                         onPressed: _openCommandPalette,
                       ),
+                      if (!isCompact) ...[
+                        ContextRingButton(
+                          snapshot: contextSnapshot,
+                          isActive: _showingContextInspector,
+                          onPressed: () {
+                            setState(() {
+                              _showingContextInspector =
+                                  !_showingContextInspector;
+                              if (_showingContextInspector) {
+                                _showingBrowser = false;
+                                _showingFileExplorer = false;
+                                _showingArtifactsGallery = false;
+                                _showingTerminal = false;
+                                _showingCanvas = false;
+                                chatNotifier.closePreview();
+                              }
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       if (EmbeddedBrowserPanel.isSupported)
                         IconButton(
                           tooltip: 'Embedded Browser',
@@ -696,6 +729,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 _showingArtifactsGallery = false;
                                 _showingTerminal = false;
                                 _showingCanvas = false;
+                                _showingContextInspector = false;
                                 chatNotifier.closePreview();
                               }
                             });
@@ -729,6 +763,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 _showingFileExplorer = false;
                                 _showingTerminal = false;
                                 _showingCanvas = false;
+                                _showingContextInspector = false;
                                 chatNotifier.closePreview();
                               }
                             });
@@ -758,6 +793,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 _showingArtifactsGallery = false;
                                 _showingTerminal = false;
                                 _showingCanvas = false;
+                                _showingContextInspector = false;
                                 chatNotifier.closePreview();
                               }
                             });
@@ -1522,6 +1558,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               },
               onRunInTerminal: TerminalPanel.isSupported ? _runInTerminal : null,
               onClose: () => setState(() => _showingCanvas = false),
+            ),
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              _showingContextInspector) ...[
+            _ResizeHandle(
+              onDragDelta: (dx) {
+                setState(() {
+                  _rightPanelWidth =
+                      (_rightPanelWidth - dx).clamp(340.0, 760.0);
+                });
+              },
+            ),
+            ContextInspectorPanel(
+              width: _rightPanelWidth,
+              snapshot: contextSnapshot,
+              onClose: () => setState(() => _showingContextInspector = false),
             ),
           ],
                   ],

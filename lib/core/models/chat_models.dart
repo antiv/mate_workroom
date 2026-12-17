@@ -178,30 +178,148 @@ class FunctionResponsePart {
       };
 }
 
+class EventUsageMetadata {
+  const EventUsageMetadata({
+    this.promptTokenCount = 0,
+    this.candidatesTokenCount = 0,
+    this.thoughtsTokenCount = 0,
+    this.cachedContentTokenCount = 0,
+    this.toolUsePromptTokenCount = 0,
+    this.totalTokenCount = 0,
+  });
+
+  final int promptTokenCount;
+  final int candidatesTokenCount;
+  final int thoughtsTokenCount;
+  final int cachedContentTokenCount;
+  final int toolUsePromptTokenCount;
+  final int totalTokenCount;
+
+  bool get hasAny =>
+      promptTokenCount > 0 ||
+      candidatesTokenCount > 0 ||
+      thoughtsTokenCount > 0 ||
+      cachedContentTokenCount > 0 ||
+      totalTokenCount > 0;
+
+  factory EventUsageMetadata.fromJson(Map<String, dynamic> json) {
+    int readInt(List<String> keys) {
+      for (final k in keys) {
+        final v = json[k];
+        if (v is num) return v.toInt();
+      }
+      return 0;
+    }
+
+    return EventUsageMetadata(
+      promptTokenCount: readInt(const [
+        'promptTokenCount',
+        'prompt_token_count',
+        'input_tokens',
+      ]),
+      candidatesTokenCount: readInt(const [
+        'candidatesTokenCount',
+        'candidates_token_count',
+        'output_tokens',
+      ]),
+      thoughtsTokenCount: readInt(const [
+        'thoughtsTokenCount',
+        'thoughts_token_count',
+      ]),
+      cachedContentTokenCount: readInt(const [
+        'cachedContentTokenCount',
+        'cached_content_token_count',
+        'cache_read_input_tokens',
+      ]),
+      toolUsePromptTokenCount: readInt(const [
+        'toolUsePromptTokenCount',
+        'tool_use_prompt_token_count',
+      ]),
+      totalTokenCount: readInt(const [
+        'totalTokenCount',
+        'total_token_count',
+      ]),
+    );
+  }
+}
+
+class EventCompactionData {
+  const EventCompactionData({
+    this.startTimestamp,
+    this.endTimestamp,
+    this.compactedText = '',
+  });
+
+  final double? startTimestamp;
+  final double? endTimestamp;
+  final String compactedText;
+
+  factory EventCompactionData.fromJson(Map<String, dynamic> json) {
+    final buf = StringBuffer();
+    final content = json['compactedContent'] ?? json['compacted_content'];
+    if (content is Map<String, dynamic>) {
+      final parts = content['parts'];
+      if (parts is List) {
+        for (final part in parts) {
+          if (part is Map<String, dynamic> && part['text'] is String) {
+            if (buf.isNotEmpty) buf.write('\n');
+            buf.write(part['text'] as String);
+          }
+        }
+      }
+    } else if (content is String) {
+      buf.write(content);
+    }
+    return EventCompactionData(
+      startTimestamp: (json['startTimestamp'] as num?)?.toDouble() ??
+          (json['start_timestamp'] as num?)?.toDouble(),
+      endTimestamp: (json['endTimestamp'] as num?)?.toDouble() ??
+          (json['end_timestamp'] as num?)?.toDouble(),
+      compactedText: buf.toString(),
+    );
+  }
+}
+
 class ChatEvent {
   const ChatEvent({
     this.id,
+    this.invocationId,
+    this.timestamp,
     this.author,
     this.role,
     this.text = '',
+    this.thoughtText = '',
+    this.inlineDataBytes = 0,
+    this.inlineDataCount = 0,
     this.isPartial = false,
     this.functionCalls = const [],
     this.functionResponses = const [],
     this.longRunningToolIds = const [],
     this.artifactDelta = const {},
+    this.usageMetadata,
+    this.compaction,
+    this.modelVersion,
     this.errorMessage,
     this.raw = const {},
   });
 
   final String? id;
+  final String? invocationId;
+  final double? timestamp;
   final String? author;
   final String? role;
   final String text;
+  final String thoughtText;
+  final int inlineDataBytes;
+  final int inlineDataCount;
   final bool isPartial;
   final List<FunctionCallPart> functionCalls;
   final List<FunctionResponsePart> functionResponses;
   final List<String> longRunningToolIds;
   final Map<String, int> artifactDelta;
+  final EventUsageMetadata? usageMetadata;
+  final EventCompactionData? compaction;
+  final String? modelVersion;
   final String? errorMessage;
   final Map<String, dynamic> raw;
 
@@ -225,6 +343,9 @@ class ChatEvent {
     final content = json['content'];
     String? role;
     final textBuffer = StringBuffer();
+    final thoughtBuffer = StringBuffer();
+    var inlineBytes = 0;
+    var inlineCount = 0;
     final calls = <FunctionCallPart>[];
     final responses = <FunctionResponsePart>[];
 
@@ -236,8 +357,20 @@ class ChatEvent {
           if (part is! Map<String, dynamic>) continue;
           final partText = part['text'];
           final thought = part['thought'] == true;
-          if (partText is String && !thought) {
-            textBuffer.write(partText);
+          if (partText is String) {
+            if (thought) {
+              thoughtBuffer.write(partText);
+            } else {
+              textBuffer.write(partText);
+            }
+          }
+          final inline = part['inlineData'] ?? part['inline_data'];
+          if (inline is Map<String, dynamic>) {
+            inlineCount++;
+            final data = inline['data'];
+            if (data is String) {
+              inlineBytes += (data.length * 3) ~/ 4;
+            }
           }
           final fc = part['functionCall'] ?? part['function_call'];
           if (fc is Map<String, dynamic>) {
@@ -258,6 +391,7 @@ class ChatEvent {
 
     final actions = json['actions'];
     final artifactDelta = <String, int>{};
+    EventCompactionData? compaction;
     if (actions is Map<String, dynamic>) {
       final rawDelta = actions['artifactDelta'] ?? actions['artifact_delta'];
       if (rawDelta is Map) {
@@ -268,20 +402,47 @@ class ChatEvent {
           }
         }
       }
+      final rawCompaction = actions['compaction'];
+      if (rawCompaction is Map<String, dynamic>) {
+        compaction = EventCompactionData.fromJson(rawCompaction);
+      }
     }
+
+    EventUsageMetadata? usageMetadata;
+    final rawUsage = json['usageMetadata'] ?? json['usage_metadata'];
+    if (rawUsage is Map<String, dynamic>) {
+      final parsed = EventUsageMetadata.fromJson(rawUsage);
+      if (parsed.hasAny) {
+        usageMetadata = parsed;
+      }
+    }
+
+    final modelVersion = (json['modelVersion'] as String?) ??
+        (json['model_version'] as String?);
+    final invocationId = (json['invocationId'] as String?) ??
+        (json['invocation_id'] as String?);
+    final timestamp = (json['timestamp'] as num?)?.toDouble();
 
     final err = json['errorMessage'] ?? json['error_message'] ?? json['error'];
 
     return ChatEvent(
       id: json['id'] as String?,
+      invocationId: invocationId,
+      timestamp: timestamp,
       author: json['author'] as String?,
       role: role,
       text: textBuffer.toString(),
+      thoughtText: thoughtBuffer.toString(),
+      inlineDataBytes: inlineBytes,
+      inlineDataCount: inlineCount,
       isPartial: (json['partial'] as bool?) ?? false,
       functionCalls: calls,
       functionResponses: responses,
       longRunningToolIds: lrtIds,
       artifactDelta: artifactDelta,
+      usageMetadata: usageMetadata,
+      compaction: compaction,
+      modelVersion: modelVersion,
       errorMessage: err is String ? err : null,
       raw: json,
     );
