@@ -593,397 +593,463 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 // Minimal top bar
                 Container(
                   height: 54,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: mate.bgPage,
                     border: Border(
                       bottom: BorderSide(color: mate.border),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      if (isCompact) ...[
-                        Builder(
-                          builder: (ctx) => IconButton(
-                            tooltip: 'Open menu',
-                            icon: const Icon(Icons.menu, size: 20),
-                            onPressed: () => Scaffold.of(ctx).openDrawer(),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                      ] else if (!_sidebarOpen) ...[
-                        IconButton(
-                          tooltip: 'Open sidebar',
-                          icon: const Icon(Icons.menu, size: 20),
-                          onPressed: () => setState(() => _sidebarOpen = true),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      if (chat.selectedAgent != null) ...[
-                        Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: mate.accentSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.auto_awesome,
-                            size: 14,
-                            color: mate.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                chat.selectedAgent?.name ?? 'Select an agent',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: mate.textPrimary,
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                  child: LayoutBuilder(
+                    builder: (context, barConstraints) {
+                      final barWidth = barConstraints.maxWidth;
+                      final isTightBar = barWidth < 600;
+                      final showTitleText = barWidth >= 430;
+                      final leftChrome =
+                          ((isCompact || !_sidebarOpen) ? 46.0 : 0.0) +
+                              (chat.selectedAgent != null ? 36.0 : 0.0) +
+                              (showTitleText ? 76.0 : 0.0);
+                      final maxActionsWidth =
+                          (barWidth - leftChrome - 8).clamp(80.0, barWidth);
+
+                      return Row(
+                        children: [
+                          if (isCompact) ...[
+                            Builder(
+                              builder: (ctx) => IconButton(
+                                tooltip: 'Open menu',
+                                icon: const Icon(Icons.menu, size: 20),
+                                onPressed: () =>
+                                    Scaffold.of(ctx).openDrawer(),
                               ),
                             ),
-                            if (chat.selectedSession != null) ...[
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                                child: Text(
-                                  '/',
-                                  style: TextStyle(color: mate.textTertiary),
-                                ),
-                              ),
-                              Flexible(
-                                child: Text(
-                                  chat.selectedSession!.title,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: mate.textSecondary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
+                            const SizedBox(width: 4),
+                          ] else if (!_sidebarOpen) ...[
+                            IconButton(
+                              tooltip: 'Open sidebar',
+                              icon: const Icon(Icons.menu, size: 20),
+                              onPressed: () =>
+                                  setState(() => _sidebarOpen = true),
+                            ),
+                            const SizedBox(width: 6),
                           ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: 'Command Palette (${isMac ? '⌘K' : 'Ctrl+K'})',
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.search_rounded, size: 18),
-                        onPressed: _openCommandPalette,
-                      ),
-                      if (!isCompact) ...[
-                        ContextRingButton(
-                          snapshot: contextSnapshot,
-                          isActive: _showingContextInspector,
-                          onPressed: () {
-                            setState(() {
-                              _showingContextInspector =
-                                  !_showingContextInspector;
-                              if (_showingContextInspector) {
-                                _showingBrowser = false;
-                                _showingFileExplorer = false;
-                                _showingArtifactsGallery = false;
-                                _showingTerminal = false;
-                                _showingCanvas = false;
-                                chatNotifier.closePreview();
-                              }
-                            });
-                          },
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      if (EmbeddedBrowserPanel.isSupported)
-                        IconButton(
-                          tooltip: 'Embedded Browser',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.language_rounded,
-                            size: 18,
-                            color: _showingBrowser
-                                ? mate.accent
-                                : mate.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _showingBrowser = !_showingBrowser;
-                              if (_showingBrowser) {
-                                if (_browserUrl.isEmpty &&
-                                    auth.serverUrl.isNotEmpty) {
-                                  _browserUrl = auth.serverUrl;
-                                }
-                                _showingFileExplorer = false;
-                                _showingArtifactsGallery = false;
-                                _showingTerminal = false;
-                                _showingCanvas = false;
-                                _showingContextInspector = false;
-                                chatNotifier.closePreview();
-                              }
-                            });
-                          },
-                        ),
-                      if (chat.sessionArtifacts.isNotEmpty)
-                        IconButton(
-                          tooltip:
-                              'Artifacts Gallery (${chat.sessionArtifacts.length})',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Badge(
-                            label: Text('${chat.sessionArtifacts.length}'),
-                            child: Icon(
-                              Icons.collections_bookmark_outlined,
-                              size: 18,
-                              color: _showingArtifactsGallery
-                                  ? mate.accent
-                                  : mate.textSecondary,
-                            ),
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _showingArtifactsGallery =
-                                  !_showingArtifactsGallery;
-                              if (_showingArtifactsGallery) {
-                                _showingBrowser = false;
-                                _showingFileExplorer = false;
-                                _showingTerminal = false;
-                                _showingCanvas = false;
-                                _showingContextInspector = false;
-                                chatNotifier.closePreview();
-                              }
-                            });
-                          },
-                        ),
-                      if (PlatformCapabilities.supportsLocalTools &&
-                          localTools.allowedFolders.isNotEmpty)
-                        IconButton(
-                          tooltip: 'File Explorer',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.folder_open_rounded,
-                            size: 18,
-                            color: _showingFileExplorer
-                                ? mate.accent
-                                : mate.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _showingFileExplorer = !_showingFileExplorer;
-                              if (_showingFileExplorer) {
-                                _showingBrowser = false;
-                                _showingArtifactsGallery = false;
-                                _showingTerminal = false;
-                                _showingCanvas = false;
-                                _showingContextInspector = false;
-                                chatNotifier.closePreview();
-                              }
-                            });
-                          },
-                        ),
-                      if (!isCompact)
-                        IconButton(
-                          tooltip: 'Canvas & Live Preview (${isMac ? '⌘E' : 'Ctrl+E'})',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.draw_rounded,
-                            size: 18,
-                            color: _showingCanvas
-                                ? mate.accent
-                                : mate.textSecondary,
-                          ),
-                          onPressed: _toggleCanvas,
-                        ),
-                      if (TerminalPanel.isSupported && !isCompact)
-                        IconButton(
-                          tooltip: 'Terminal (${isMac ? '⌘J' : 'Ctrl+J'})',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: terminalState.unreadAgentCount > 0 &&
-                                  !_showingTerminal
-                              ? Badge(
-                                  label: Text(
-                                    '${terminalState.unreadAgentCount}',
-                                  ),
-                                  child: Icon(
-                                    Icons.terminal_rounded,
-                                    size: 18,
-                                    color: mate.textSecondary,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.terminal_rounded,
-                                  size: 18,
-                                  color: _showingTerminal
-                                      ? mate.accent
-                                      : mate.textSecondary,
-                                ),
-                          onPressed: _toggleTerminal,
-                        ),
-                      if (PlatformCapabilities.supportsLocalTools &&
-                          !isCompact) ...[
-                        if (localTools.enabled) ...[
-                          Tooltip(
-                            message: localTools.isTurbo
-                                ? 'Turbo mode ON (auto-approve local tools). Click to switch to Ask mode.'
-                                : 'Ask mode (confirm each local tool). Click to switch to Turbo mode.',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: () => ref
-                                  .read(localToolsProvider.notifier)
-                                  .setApprovalMode(
-                                    localTools.isTurbo
-                                        ? ToolApprovalMode.ask
-                                        : ToolApprovalMode.turbo,
-                                  ),
+                          if (chat.selectedAgent != null) ...[
+                            Tooltip(
+                              message: chat.selectedAgent!.name,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 5,
-                                ),
+                                width: 26,
+                                height: 26,
                                 decoration: BoxDecoration(
-                                  color: localTools.isTurbo
-                                      ? Colors.amber.shade700
-                                          .withValues(alpha: 0.16)
-                                      : mate.bgSurface2,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: localTools.isTurbo
-                                        ? Colors.amber.shade700
-                                        : mate.border,
-                                  ),
+                                  color: mate.accentSoft,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      localTools.isTurbo
-                                          ? Icons.bolt_rounded
-                                          : Icons.shield_outlined,
-                                      size: 13,
-                                      color: localTools.isTurbo
-                                          ? Colors.amber.shade700
-                                          : mate.textSecondary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      localTools.isTurbo ? 'Turbo' : 'Ask',
-                                      style:
-                                          theme.textTheme.labelSmall?.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: localTools.isTurbo
-                                            ? Colors.amber.shade700
-                                            : mate.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                                child: Icon(
+                                  Icons.auto_awesome,
+                                  size: 14,
+                                  color: mate.accent,
                                 ),
                               ),
                             ),
+                            if (showTitleText) const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: showTitleText
+                                ? Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          chat.selectedAgent?.name ??
+                                              'Select an agent',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: mate.textPrimary,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (chat.selectedSession != null) ...[
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8),
+                                          child: Text(
+                                            '/',
+                                            style: TextStyle(
+                                                color: mate.textTertiary),
+                                          ),
+                                        ),
+                                        Flexible(
+                                          child: Text(
+                                            chat.selectedSession!.title,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                              color: mate.textSecondary,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  )
+                                : const SizedBox.shrink(),
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        Tooltip(
-                          message:
-                              'Configure allowed folders, local MCP servers, and client_tools',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => showLocalToolsDialog(context),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: localTools.enabled
-                                    ? mate.accentSoft
-                                    : mate.bgSurface2,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: localTools.enabled
-                                      ? mate.accent
-                                      : mate.border,
-                                ),
-                              ),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: maxActionsWidth,
+                            ),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.build_outlined,
-                                    size: 13,
-                                    color: localTools.enabled
-                                        ? mate.accent
-                                        : mate.textSecondary,
+                                  IconButton(
+                                    tooltip:
+                                        'Command Palette (${isMac ? '⌘K' : 'Ctrl+K'})',
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 32,
+                                      height: 32,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(Icons.search_rounded,
+                                        size: 18),
+                                    onPressed: _openCommandPalette,
                                   ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    localTools.enabled
-                                        ? 'Local tools (${localTools.activeTools.length})'
-                                        : 'Local tools',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: localTools.enabled
-                                          ? mate.accent
-                                          : mate.textSecondary,
+                                  if (!isCompact) ...[
+                                    ContextRingButton(
+                                      snapshot: contextSnapshot,
+                                      isActive: _showingContextInspector,
+                                      onPressed: () {
+                                        setState(() {
+                                          _showingContextInspector =
+                                              !_showingContextInspector;
+                                          if (_showingContextInspector) {
+                                            _showingBrowser = false;
+                                            _showingFileExplorer = false;
+                                            _showingArtifactsGallery = false;
+                                            _showingTerminal = false;
+                                            _showingCanvas = false;
+                                            chatNotifier.closePreview();
+                                          }
+                                        });
+                                      },
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  if (EmbeddedBrowserPanel.isSupported)
+                                    IconButton(
+                                      tooltip: 'Embedded Browser',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.language_rounded,
+                                        size: 18,
+                                        color: _showingBrowser
+                                            ? mate.accent
+                                            : mate.textSecondary,
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showingBrowser = !_showingBrowser;
+                                          if (_showingBrowser) {
+                                            if (_browserUrl.isEmpty &&
+                                                auth.serverUrl.isNotEmpty) {
+                                              _browserUrl = auth.serverUrl;
+                                            }
+                                            _showingFileExplorer = false;
+                                            _showingArtifactsGallery = false;
+                                            _showingTerminal = false;
+                                            _showingCanvas = false;
+                                            _showingContextInspector = false;
+                                            chatNotifier.closePreview();
+                                          }
+                                        });
+                                      },
+                                    ),
+                                  if (chat.sessionArtifacts.isNotEmpty)
+                                    IconButton(
+                                      tooltip:
+                                          'Artifacts Gallery (${chat.sessionArtifacts.length})',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: Badge(
+                                        label: Text(
+                                            '${chat.sessionArtifacts.length}'),
+                                        child: Icon(
+                                          Icons.collections_bookmark_outlined,
+                                          size: 18,
+                                          color: _showingArtifactsGallery
+                                              ? mate.accent
+                                              : mate.textSecondary,
+                                        ),
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showingArtifactsGallery =
+                                              !_showingArtifactsGallery;
+                                          if (_showingArtifactsGallery) {
+                                            _showingBrowser = false;
+                                            _showingFileExplorer = false;
+                                            _showingTerminal = false;
+                                            _showingCanvas = false;
+                                            _showingContextInspector = false;
+                                            chatNotifier.closePreview();
+                                          }
+                                        });
+                                      },
+                                    ),
+                                  if (PlatformCapabilities.supportsLocalTools &&
+                                      localTools.allowedFolders.isNotEmpty)
+                                    IconButton(
+                                      tooltip: 'File Explorer',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.folder_open_rounded,
+                                        size: 18,
+                                        color: _showingFileExplorer
+                                            ? mate.accent
+                                            : mate.textSecondary,
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showingFileExplorer =
+                                              !_showingFileExplorer;
+                                          if (_showingFileExplorer) {
+                                            _showingBrowser = false;
+                                            _showingArtifactsGallery = false;
+                                            _showingTerminal = false;
+                                            _showingCanvas = false;
+                                            _showingContextInspector = false;
+                                            chatNotifier.closePreview();
+                                          }
+                                        });
+                                      },
+                                    ),
+                                  if (!isCompact)
+                                    IconButton(
+                                      tooltip:
+                                          'Canvas & Live Preview (${isMac ? '⌘E' : 'Ctrl+E'})',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.draw_rounded,
+                                        size: 18,
+                                        color: _showingCanvas
+                                            ? mate.accent
+                                            : mate.textSecondary,
+                                      ),
+                                      onPressed: _toggleCanvas,
+                                    ),
+                                  if (TerminalPanel.isSupported && !isCompact)
+                                    IconButton(
+                                      tooltip:
+                                          'Terminal (${isMac ? '⌘J' : 'Ctrl+J'})',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: terminalState.unreadAgentCount > 0 &&
+                                              !_showingTerminal
+                                          ? Badge(
+                                              label: Text(
+                                                '${terminalState.unreadAgentCount}',
+                                              ),
+                                              child: Icon(
+                                                Icons.terminal_rounded,
+                                                size: 18,
+                                                color: mate.textSecondary,
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.terminal_rounded,
+                                              size: 18,
+                                              color: _showingTerminal
+                                                  ? mate.accent
+                                                  : mate.textSecondary,
+                                            ),
+                                      onPressed: _toggleTerminal,
+                                    ),
+                                  if (PlatformCapabilities.supportsLocalTools &&
+                                      !isCompact) ...[
+                                    if (localTools.enabled) ...[
+                                      Tooltip(
+                                        message: localTools.isTurbo
+                                            ? 'Turbo mode ON (auto-approve local tools). Click to switch to Ask mode.'
+                                            : 'Ask mode (confirm each local tool). Click to switch to Turbo mode.',
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          onTap: () => ref
+                                              .read(localToolsProvider.notifier)
+                                              .setApprovalMode(
+                                                localTools.isTurbo
+                                                    ? ToolApprovalMode.ask
+                                                    : ToolApprovalMode.turbo,
+                                              ),
+                                          child: Container(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: isTightBar ? 7 : 9,
+                                              vertical: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: localTools.isTurbo
+                                                  ? Colors.amber.shade700
+                                                      .withValues(alpha: 0.16)
+                                                  : mate.bgSurface2,
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: localTools.isTurbo
+                                                    ? Colors.amber.shade700
+                                                    : mate.border,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  localTools.isTurbo
+                                                      ? Icons.bolt_rounded
+                                                      : Icons.shield_outlined,
+                                                  size: 13,
+                                                  color: localTools.isTurbo
+                                                      ? Colors.amber.shade700
+                                                      : mate.textSecondary,
+                                                ),
+                                                if (!isTightBar) ...[
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    localTools.isTurbo
+                                                        ? 'Turbo'
+                                                        : 'Ask',
+                                                    style: theme
+                                                        .textTheme.labelSmall
+                                                        ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: localTools.isTurbo
+                                                          ? Colors
+                                                              .amber.shade700
+                                                          : mate.textSecondary,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Tooltip(
+                                      message:
+                                          'Configure allowed folders, local MCP servers, and client_tools',
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(20),
+                                        onTap: () =>
+                                            showLocalToolsDialog(context),
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: isTightBar ? 8 : 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: localTools.enabled
+                                                ? mate.accentSoft
+                                                : mate.bgSurface2,
+                                            borderRadius:
+                                                BorderRadius.circular(20),
+                                            border: Border.all(
+                                              color: localTools.enabled
+                                                  ? mate.accent
+                                                  : mate.border,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.build_outlined,
+                                                size: 13,
+                                                color: localTools.enabled
+                                                    ? mate.accent
+                                                    : mate.textSecondary,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                isTightBar
+                                                    ? (localTools.enabled
+                                                        ? '${localTools.activeTools.length}'
+                                                        : '')
+                                                    : (localTools.enabled
+                                                        ? 'Local tools (${localTools.activeTools.length})'
+                                                        : 'Local tools'),
+                                                style: theme
+                                                    .textTheme.labelSmall
+                                                    ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  color: localTools.enabled
+                                                      ? mate.accent
+                                                      : mate.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  IconButton(
+                                    tooltip: 'Sync session with server',
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 32,
+                                      height: 32,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(Icons.sync, size: 18),
+                                    onPressed: chat.selectedSession == null
+                                        ? null
+                                        : chatNotifier.refreshActiveSession,
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Help & Quick Start',
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 32,
+                                      height: 32,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    icon: Icon(
+                                      Icons.help_outline_rounded,
+                                      size: 18,
+                                      color: mate.textSecondary,
+                                    ),
+                                    onPressed: () => showHelpDialog(
+                                      context,
+                                      onTryPrompt: _tryHelpPrompt,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      IconButton(
-                        tooltip: 'Sync session with server',
-                        icon: const Icon(Icons.sync, size: 18),
-                        onPressed: chat.selectedSession == null
-                            ? null
-                            : chatNotifier.refreshActiveSession,
-                      ),
-                      IconButton(
-                        tooltip: 'Help & Quick Start',
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        icon: Icon(
-                          Icons.help_outline_rounded,
-                          size: 18,
-                          color: mate.textSecondary,
-                        ),
-                        onPressed: () => showHelpDialog(
-                          context,
-                          onTryPrompt: _tryHelpPrompt,
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ),
 
@@ -1572,7 +1638,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               },
             ),
             ContextInspectorPanel(
-              width: _rightPanelWidth,
+              width: _rightPanelWidth.clamp(
+                300.0,
+                (MediaQuery.sizeOf(context).width -
+                        (_sidebarOpen ? _sidebarWidth : 0) -
+                        320.0)
+                    .clamp(300.0, 760.0),
+              ),
               snapshot: contextSnapshot,
               onClose: () => setState(() => _showingContextInspector = false),
             ),
