@@ -75,27 +75,29 @@ void main() {
         originalContent: original,
       );
 
-      await tester.runAsync(() async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: MateTheme.dark(),
-            home: Scaffold(
-              body: DocumentPreviewPanel(
-                width: 500,
-                request: DocumentPreviewRequest(
-                  title: 'glasaj.sh',
-                  filePath: file.path,
-                  initialShowDiff: true,
-                ),
-                onClose: () {},
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MateTheme.dark(),
+          home: Scaffold(
+            body: DocumentPreviewPanel(
+              width: 500,
+              request: DocumentPreviewRequest(
+                title: 'glasaj.sh',
+                filePath: file.path,
+                initialShowDiff: true,
               ),
+              onClose: () {},
             ),
           ),
+        ),
+      );
+      // Wait deterministically for async file load to complete on any OS.
+      for (var i = 0; i < 40 && find.text('+3').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
-      await tester.pump();
-      await tester.pump();
+        await tester.pump();
+      }
 
       // Diff banner shows +3 -2 and Discard button.
       expect(find.text('+3'), findsOneWidget);
@@ -105,12 +107,17 @@ void main() {
       expect(find.text('echo "old"'), findsOneWidget);
       expect(find.text('echo "new"'), findsOneWidget);
 
-      // Tap Discard -> file on disk is reverted to original.
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Discard'));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
+      // Tap Discard -> wait deterministically for disk revert + baseline clear.
+      await tester.tap(find.text('Discard'));
       await tester.pump();
+      for (var i = 0;
+          i < 40 && FileDiffStore.instance.getBaseline(file.path) != null;
+          i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
       await tester.pump();
 
       expect(file.readAsStringSync(), original);
