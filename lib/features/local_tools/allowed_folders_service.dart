@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import '../../core/models/chat_models.dart';
+import '../chat/file_diff_utils.dart';
 import 'document_text_extractor.dart';
 import 'document_writer.dart';
 import 'local_tools_limits.dart';
@@ -316,14 +318,40 @@ class AllowedFoldersService {
         final rows = rawRows is List
             ? rawRows.whereType<List<dynamic>>().toList(growable: false)
             : null;
+        final targetFile = File(resolvedWrite);
+        final existedBefore = targetFile.existsSync();
+        var previousText = '';
+        if (existedBefore) {
+          try {
+            final stat = targetFile.statSync();
+            if (stat.size <= 512 * 1024) {
+              previousText = utf8.decode(
+                await targetFile.readAsBytes(),
+                allowMalformed: true,
+              );
+            }
+          } catch (_) {
+            // Best-effort baseline read.
+          }
+        }
         final written = await DocumentWriter.writeFile(
-          file: File(resolvedWrite),
+          file: targetFile,
           content: content,
           title: title,
           rows: rows,
         );
+        // Track baseline for all text/code files (everything except binary office docs)
+        // so Workroom can display Git-style diffs and offer one-click Discard Changes.
+        if (!const {'pdf', 'docx', 'xlsx', 'pptx'}.contains(written.format)) {
+          FileDiffStore.instance.recordBeforeWrite(
+            filePath: written.path,
+            existedBefore: existedBefore,
+            originalContent: previousText,
+          );
+        }
         return {
-          'status': 'written',
+          'status': existedBefore ? 'modified' : 'written',
+          'existed_before': existedBefore,
           'path': written.path,
           'format': written.format,
           'bytes': written.bytesWritten,

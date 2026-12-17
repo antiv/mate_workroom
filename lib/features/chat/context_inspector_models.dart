@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../core/models/chat_models.dart';
+import '../../core/models/server_models.dart';
 
 /// High-level categories shown in the Context Inspector treemap and breakdown.
 enum ContextCategory {
@@ -12,6 +13,11 @@ enum ContextCategory {
   messages,
   thinking,
   attachments,
+  systemPrompt,
+  serverToolCatalog,
+  serverMcp,
+  skills,
+  memories,
   clientTools,
   localMcp,
   serverSetup,
@@ -26,12 +32,22 @@ extension ContextCategoryInfo on ContextCategory {
         ContextCategory.messages => 'Messages',
         ContextCategory.thinking => 'Thinking',
         ContextCategory.attachments => 'Attachments',
+        ContextCategory.systemPrompt => 'System',
+        ContextCategory.serverToolCatalog => 'Tool catalog',
+        ContextCategory.serverMcp => 'MCP tools',
+        ContextCategory.skills => 'Skills',
+        ContextCategory.memories => 'Memories',
         ContextCategory.clientTools => 'Client tools',
         ContextCategory.localMcp => 'Local MCP',
         ContextCategory.serverSetup => 'System & server setup',
       };
 
   bool get isSetupCategory => switch (this) {
+        ContextCategory.systemPrompt ||
+        ContextCategory.serverToolCatalog ||
+        ContextCategory.serverMcp ||
+        ContextCategory.skills ||
+        ContextCategory.memories ||
         ContextCategory.clientTools ||
         ContextCategory.localMcp ||
         ContextCategory.serverSetup =>
@@ -74,34 +90,6 @@ class ContextTurnPoint {
   final bool wasCompacted;
 }
 
-/// Optional server-provided compaction & context metadata (for future
-/// `GET /api/client/sessions/{agent}/{session_id}/context` support).
-class ServerContextMetadata {
-  const ServerContextMetadata({
-    this.modelName,
-    this.contextWindow,
-    this.compactionEnabled,
-    this.compactionInterval,
-    this.compactionOverlapSize,
-    this.compactionTokenThreshold,
-    this.systemPromptTokens,
-    this.serverToolCatalogTokens,
-    this.serverMcpTokens,
-    this.skillsTokens,
-  });
-
-  final String? modelName;
-  final int? contextWindow;
-  final bool? compactionEnabled;
-  final int? compactionInterval;
-  final int? compactionOverlapSize;
-  final int? compactionTokenThreshold;
-  final int? systemPromptTokens;
-  final int? serverToolCatalogTokens;
-  final int? serverMcpTokens;
-  final int? skillsTokens;
-}
-
 /// Complete snapshot rendered by the Context Inspector panel & header ring.
 class SessionContextSnapshot {
   const SessionContextSnapshot({
@@ -109,8 +97,10 @@ class SessionContextSnapshot {
     required this.contextWindow,
     required this.isContextWindowEstimated,
     required this.hasProviderUsage,
+    required this.hasServerContext,
     required this.compactThresholdTokens,
     required this.isCompactThresholdEstimated,
+    required this.compactionEnabled,
     required this.compactionCount,
     required this.turnsSinceLastCompaction,
     required this.cacheHitRate,
@@ -120,20 +110,31 @@ class SessionContextSnapshot {
     required this.setupSlices,
     required this.turns,
     this.modelName,
+    this.compactionMode,
     this.compactionIntervalTurns,
+    this.compactionOverlapSize,
+    this.compactionSummarizerModel,
+    this.cacheConfig,
   });
 
   final int usedTokens;
   final int contextWindow;
   final bool isContextWindowEstimated;
   final bool hasProviderUsage;
+  final bool hasServerContext;
 
-  /// Token count at which compaction is expected/configured to trigger.
-  final int compactThresholdTokens;
+  /// Token count at which compaction is expected/configured to trigger,
+  /// or `null` when compaction is invocation-based or disabled by the server.
+  final int? compactThresholdTokens;
   final bool isCompactThresholdEstimated;
+  final bool compactionEnabled;
+  final String? compactionMode; // 'invocations' | 'tokens' | null
   final int compactionCount;
   final int turnsSinceLastCompaction;
   final int? compactionIntervalTurns;
+  final int? compactionOverlapSize;
+  final String? compactionSummarizerModel;
+  final AgentCacheConfig? cacheConfig;
 
   /// Cache hit ratio in 0.0 .. 1.0 (from latest provider `usageMetadata`).
   final double cacheHitRate;
@@ -151,12 +152,19 @@ class SessionContextSnapshot {
   double get usedRatio =>
       contextWindow > 0 ? (usedTokens / contextWindow).clamp(0.0, 1.0) : 0.0;
 
-  double get compactThresholdRatio => contextWindow > 0
-      ? (compactThresholdTokens / contextWindow).clamp(0.0, 1.0)
-      : 0.8;
+  double? get compactThresholdRatio =>
+      (compactThresholdTokens != null && contextWindow > 0)
+          ? (compactThresholdTokens! / contextWindow).clamp(0.0, 1.0)
+          : null;
 
-  int get tokensRemainingBeforeCompact =>
-      math.max(0, compactThresholdTokens - usedTokens);
+  int get tokensRemainingBeforeCompact => compactThresholdTokens != null
+      ? math.max(0, compactThresholdTokens! - usedTokens)
+      : tokensRemainingInWindow;
+
+  int? get invocationsRemainingBeforeCompact =>
+      (compactionEnabled && compactionIntervalTurns != null)
+          ? math.max(0, compactionIntervalTurns! - turnsSinceLastCompaction)
+          : null;
 
   int get tokensRemainingInWindow => math.max(0, contextWindow - usedTokens);
 
@@ -185,18 +193,39 @@ class SessionContextSnapshot {
 
   Map<String, dynamic> toRawJson() => {
         'model': modelName,
+        'server_context_available': hasServerContext,
         'used_tokens': usedTokens,
         'context_window': contextWindow,
         'context_window_estimated': isContextWindowEstimated,
         'provider_usage_available': hasProviderUsage,
         'used_percent': double.parse((usedRatio * 100).toStringAsFixed(1)),
-        'compact_threshold_tokens': compactThresholdTokens,
-        'compact_threshold_estimated': isCompactThresholdEstimated,
-        'tokens_remaining_before_compact': tokensRemainingBeforeCompact,
-        'compaction_count': compactionCount,
-        'turns_since_last_compaction': turnsSinceLastCompaction,
-        if (compactionIntervalTurns != null)
-          'compaction_interval_turns': compactionIntervalTurns,
+        'compaction': {
+          'enabled': compactionEnabled,
+          if (compactionMode != null) 'mode': compactionMode,
+          if (compactionIntervalTurns != null)
+            'interval': compactionIntervalTurns,
+          if (compactionOverlapSize != null)
+            'overlap_size': compactionOverlapSize,
+          if (compactionSummarizerModel != null)
+            'summarizer_model': compactionSummarizerModel,
+          if (compactThresholdTokens != null)
+            'token_threshold': compactThresholdTokens,
+          'token_threshold_estimated': isCompactThresholdEstimated,
+          'turns_since_last_compaction': turnsSinceLastCompaction,
+          if (invocationsRemainingBeforeCompact != null)
+            'invocations_remaining': invocationsRemainingBeforeCompact,
+          'compaction_count': compactionCount,
+        },
+        if (cacheConfig != null)
+          'cache_config': {
+            'enabled': cacheConfig!.enabled,
+            if (cacheConfig!.minTokens != null)
+              'min_tokens': cacheConfig!.minTokens,
+            if (cacheConfig!.ttlSeconds != null)
+              'ttl_seconds': cacheConfig!.ttlSeconds,
+            if (cacheConfig!.cacheIntervals != null)
+              'cache_intervals': cacheConfig!.cacheIntervals,
+          },
         'cache_hit_percent': double.parse((cacheHitRate * 100).toStringAsFixed(2)),
         'cached_tokens': cachedTokens,
         if (scaleDriftPercent != null) 'scale_drift_percent': scaleDriftPercent,
@@ -338,16 +367,19 @@ class ContextInspectorAnalyzer {
 
   /// Builds a [SessionContextSnapshot] from the active session's [events],
   /// optional [clientTools] declarations, detected [modelName], and optional
-  /// [serverMetadata].
+  /// [serverContext] from `GET /api/client/context?agent=<name>`.
   static SessionContextSnapshot analyze({
     required List<ChatEvent> events,
     List<ClientToolDeclaration> clientTools = const [],
     String? modelName,
-    ServerContextMetadata? serverMetadata,
+    AgentContextInfo? serverContext,
   }) {
-    // Resolve model name from server metadata -> latest event -> fallback.
-    String? effectiveModel = serverMetadata?.modelName;
-    if (effectiveModel == null || effectiveModel.isEmpty) {
+    // Resolve model name: server context -> latest event -> fallback.
+    String? effectiveModel =
+        (serverContext?.model != null && serverContext!.model!.isNotEmpty)
+            ? serverContext.model
+            : null;
+    if (effectiveModel == null) {
       for (final ev in events.reversed) {
         if (ev.modelVersion != null && ev.modelVersion!.isNotEmpty) {
           effectiveModel = ev.modelVersion;
@@ -357,13 +389,39 @@ class ContextInspectorAnalyzer {
     }
     effectiveModel ??= modelName;
 
-    final (resolvedWindow, windowEstimated) = serverMetadata?.contextWindow != null
-        ? (serverMetadata!.contextWindow!, false)
+    final hasServerWindow =
+        serverContext?.contextWindow != null && serverContext!.contextWindow! > 0;
+    final (resolvedWindow, windowEstimated) = hasServerWindow
+        ? (serverContext.contextWindow!, false)
         : resolveContextWindow(effectiveModel);
 
-    final compactThreshold = serverMetadata?.compactionTokenThreshold ??
-        (resolvedWindow * defaultCompactThresholdRatio).round();
-    final compactEstimated = serverMetadata?.compactionTokenThreshold == null;
+    // Compaction configuration.
+    final bool compactionEnabled;
+    final String? compactionMode;
+    final int? compactionIntervalTurns;
+    final int? compactionOverlapSize;
+    final String? compactionSummarizerModel;
+    final int? compactThreshold;
+    final bool compactEstimated;
+
+    if (serverContext != null) {
+      final comp = serverContext.compaction;
+      compactionEnabled = comp.enabled;
+      compactionMode = comp.mode;
+      compactionIntervalTurns = comp.enabled ? comp.interval : null;
+      compactionOverlapSize = comp.enabled ? comp.overlapSize : null;
+      compactionSummarizerModel = comp.enabled ? comp.summarizerModel : null;
+      compactThreshold = comp.enabled ? comp.tokenThreshold : null;
+      compactEstimated = false;
+    } else {
+      compactionEnabled = true;
+      compactionMode = 'tokens';
+      compactionIntervalTurns = null;
+      compactionOverlapSize = null;
+      compactionSummarizerModel = null;
+      compactThreshold = (resolvedWindow * defaultCompactThresholdRatio).round();
+      compactEstimated = true;
+    }
 
     // 1. Estimate local client tool declarations (built-in vs local MCP).
     var rawClientToolsTokens = 0;
@@ -410,7 +468,8 @@ class ContextInspectorAnalyzer {
     var runningEst = rawClientToolsTokens + rawLocalMcpTokens;
     var prevTurnTotal = 0;
     var turnNumber = 0;
-    var turnsSinceLastCompaction = 0;
+    var userTurnsSinceLastCompaction = 0;
+    final distinctInvocationsAfterCompaction = <String>{};
     var currentTurnCategoryDeltas = <ContextCategory, int>{};
     var currentTurnHadCompaction = false;
 
@@ -463,7 +522,6 @@ class ContextInspectorAnalyzer {
         if (isActive) addRaw(ContextCategory.thinking, t);
       }
       if (ev.inlineDataCount > 0) {
-        // Rough estimate: images ~512 tokens each, binary/docs scaled by size.
         final t = math.max(
           ev.inlineDataCount * 258,
           (ev.inlineDataBytes / 6.0).ceil().clamp(0, 12000),
@@ -492,8 +550,13 @@ class ContextInspectorAnalyzer {
 
       runningEst += evTokens;
 
-      if (isUser && ev.text.isNotEmpty && i > lastCompactionIndex) {
-        turnsSinceLastCompaction++;
+      if (i > lastCompactionIndex) {
+        if (ev.invocationId != null && ev.invocationId!.isNotEmpty) {
+          distinctInvocationsAfterCompaction.add(ev.invocationId!);
+        }
+        if (isUser && ev.text.isNotEmpty) {
+          userTurnsSinceLastCompaction++;
+        }
       }
 
       final usage = ev.usageMetadata;
@@ -527,7 +590,6 @@ class ContextInspectorAnalyzer {
           ev.text.isNotEmpty &&
           firstPromptTokens == null &&
           ev.functionCalls.isEmpty) {
-        // Fallback turn point when provider doesn't emit usageMetadata.
         turnNumber++;
         final total = runningEst;
         final added = turnNumber == 1
@@ -549,7 +611,12 @@ class ContextInspectorAnalyzer {
       }
     }
 
-    // Add setup categories.
+    final turnsSinceLastCompaction =
+        distinctInvocationsAfterCompaction.isNotEmpty
+            ? distinctInvocationsAfterCompaction.length
+            : userTurnsSinceLastCompaction;
+
+    // 4. Add setup categories (local + server-reported breakdown).
     if (rawClientToolsTokens > 0) {
       addRaw(
         ContextCategory.clientTools,
@@ -565,14 +632,23 @@ class ContextInspectorAnalyzer {
       );
     }
 
-    // Infer server-side setup overhead (system prompt + server tools + rules)
-    // from the first turn's provider prompt total, or use serverMetadata if given.
-    final serverKnownSetup = (serverMetadata?.systemPromptTokens ?? 0) +
-        (serverMetadata?.serverToolCatalogTokens ?? 0) +
-        (serverMetadata?.serverMcpTokens ?? 0) +
-        (serverMetadata?.skillsTokens ?? 0);
-    if (serverKnownSetup > 0) {
-      addRaw(ContextCategory.serverSetup, serverKnownSetup);
+    final sb = serverContext?.setupBreakdown;
+    if (sb != null && sb.hasAny) {
+      if ((sb.systemPromptTokens ?? 0) > 0) {
+        addRaw(ContextCategory.systemPrompt, sb.systemPromptTokens!);
+      }
+      if ((sb.serverToolCatalogTokens ?? 0) > 0) {
+        addRaw(ContextCategory.serverToolCatalog, sb.serverToolCatalogTokens!);
+      }
+      if ((sb.serverMcpTokens ?? 0) > 0) {
+        addRaw(ContextCategory.serverMcp, sb.serverMcpTokens!);
+      }
+      if ((sb.skillsTokens ?? 0) > 0) {
+        addRaw(ContextCategory.skills, sb.skillsTokens!);
+      }
+      if ((sb.memoriesTokens ?? 0) > 0) {
+        addRaw(ContextCategory.memories, sb.memoriesTokens!);
+      }
     } else if (firstPromptTokens != null) {
       final inferredOverhead =
           math.max(0, firstPromptTokens - rawSessionAtFirstPrompt);
@@ -606,7 +682,8 @@ class ContextInspectorAnalyzer {
       final slice = ContextCategorySlice(
         category: entry.key,
         tokens: scaled,
-        shareOfUsed: usedTokens > 0 ? (scaled / usedTokens).clamp(0.0, 1.0) : 0.0,
+        shareOfUsed:
+            usedTokens > 0 ? (scaled / usedTokens).clamp(0.0, 1.0) : 0.0,
         itemCount: itemCounts[entry.key] ?? 0,
       );
       if (entry.key.isSetupCategory) {
@@ -628,11 +705,17 @@ class ContextInspectorAnalyzer {
       contextWindow: resolvedWindow,
       isContextWindowEstimated: windowEstimated,
       hasProviderUsage: hasProviderUsage,
+      hasServerContext: serverContext != null,
       compactThresholdTokens: compactThreshold,
       isCompactThresholdEstimated: compactEstimated,
+      compactionEnabled: compactionEnabled,
+      compactionMode: compactionMode,
       compactionCount: compactionCount,
       turnsSinceLastCompaction: turnsSinceLastCompaction,
-      compactionIntervalTurns: serverMetadata?.compactionInterval,
+      compactionIntervalTurns: compactionIntervalTurns,
+      compactionOverlapSize: compactionOverlapSize,
+      compactionSummarizerModel: compactionSummarizerModel,
+      cacheConfig: serverContext?.cache,
       cacheHitRate: cacheHitRate,
       cachedTokens: latestCachedTokens,
       scaleDriftPercent: scaleDriftPercent,

@@ -26,13 +26,25 @@ class ContextRingButton extends StatelessWidget {
     final theme = Theme.of(context);
     final pct = (snapshot.usedRatio * 100).round();
     final ringColor = _ringColorForRatio(snapshot.usedRatio, mate);
-    final remaining = formatCompactTokens(snapshot.tokensRemainingBeforeCompact);
-    final estPrefix = snapshot.isCompactThresholdEstimated ? '~' : '';
+    final String compactPart;
+    if (!snapshot.compactionEnabled) {
+      compactPart = 'Auto-compact off';
+    } else if (snapshot.invocationsRemainingBeforeCompact != null) {
+      final left = snapshot.invocationsRemainingBeforeCompact!;
+      compactPart = left == 0
+          ? 'Compact due next turn'
+          : '$left ${left == 1 ? 'turn' : 'turns'} before compact';
+    } else {
+      final remaining =
+          formatCompactTokens(snapshot.tokensRemainingBeforeCompact);
+      final estPrefix = snapshot.isCompactThresholdEstimated ? '~' : '';
+      compactPart = '$estPrefix$remaining before compact';
+    }
     final tooltip = snapshot.isEmpty
         ? 'Context Inspector (no messages yet)'
         : 'Context: ${formatCompactTokens(snapshot.usedTokens)} / '
             '${formatCompactTokens(snapshot.contextWindow)} ($pct%)'
-            ' · $estPrefix$remaining before compact';
+            ' · $compactPart';
 
     return Tooltip(
       message: tooltip,
@@ -176,6 +188,16 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
         isDark ? const Color(0xFFE5A43B) : const Color(0xFFD97706),
       ContextCategory.attachments =>
         isDark ? const Color(0xFFEC7FA9) : const Color(0xFFDB2777),
+      ContextCategory.systemPrompt =>
+        isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+      ContextCategory.serverToolCatalog =>
+        isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+      ContextCategory.serverMcp =>
+        isDark ? const Color(0xFFF472B6) : const Color(0xFFBE185D),
+      ContextCategory.skills =>
+        isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0D9488),
+      ContextCategory.memories =>
+        isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
       ContextCategory.clientTools =>
         isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
       ContextCategory.localMcp =>
@@ -194,7 +216,12 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
       ContextCategory.messages => Icons.chat_bubble_outline_rounded,
       ContextCategory.thinking => Icons.psychology_outlined,
       ContextCategory.attachments => Icons.attach_file_rounded,
-      ContextCategory.clientTools => Icons.tune_rounded,
+      ContextCategory.systemPrompt => Icons.tune_rounded,
+      ContextCategory.serverToolCatalog => Icons.view_list_rounded,
+      ContextCategory.serverMcp => Icons.hub_outlined,
+      ContextCategory.skills => Icons.auto_stories_outlined,
+      ContextCategory.memories => Icons.bookmark_border_rounded,
+      ContextCategory.clientTools => Icons.laptop_mac_rounded,
       ContextCategory.localMcp => Icons.extension_outlined,
       ContextCategory.serverSetup => Icons.dns_outlined,
     };
@@ -511,8 +538,11 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = constraints.maxWidth;
-        final tickX = (totalWidth * snap.compactThresholdRatio)
-            .clamp(4.0, math.max(4.0, totalWidth - 4.0));
+        final thresholdRatio = snap.compactThresholdRatio;
+        final tickX = thresholdRatio != null
+            ? (totalWidth * thresholdRatio)
+                .clamp(4.0, math.max(4.0, totalWidth - 4.0))
+            : null;
 
         return SizedBox(
           height: 14,
@@ -544,25 +574,26 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
                   ],
                 ),
               ),
-              // Compact threshold tick mark
-              Positioned(
-                left: tickX - 1,
-                top: 1,
-                bottom: 1,
-                child: Tooltip(
-                  message:
-                      'Compact threshold: ${snap.isCompactThresholdEstimated ? '~' : ''}'
-                      '${formatCompactTokens(snap.compactThresholdTokens)} '
-                      '(${(snap.compactThresholdRatio * 100).round()}%)',
-                  child: Container(
-                    width: 2,
-                    decoration: BoxDecoration(
-                      color: mate.textSecondary,
-                      borderRadius: BorderRadius.circular(1),
+              // Compact threshold tick mark (token-based or estimated)
+              if (tickX != null && snap.compactThresholdTokens != null)
+                Positioned(
+                  left: tickX - 1,
+                  top: 1,
+                  bottom: 1,
+                  child: Tooltip(
+                    message:
+                        'Compact threshold: ${snap.isCompactThresholdEstimated ? '~' : ''}'
+                        '${formatCompactTokens(snap.compactThresholdTokens!)} '
+                        '(${(thresholdRatio! * 100).round()}%)',
+                    child: Container(
+                      width: 2,
+                      decoration: BoxDecoration(
+                        color: mate.textSecondary,
+                        borderRadius: BorderRadius.circular(1),
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         );
@@ -575,28 +606,49 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
     ThemeData theme,
     SessionContextSnapshot snap,
   ) {
-    final remaining = snap.tokensRemainingBeforeCompact;
-    final overThreshold = remaining == 0 && snap.usedTokens > 0;
+    final remainingTokens = snap.tokensRemainingBeforeCompact;
+    final invLeft = snap.invocationsRemainingBeforeCompact;
+    final overThreshold = snap.compactionEnabled &&
+        ((invLeft != null && invLeft == 0 && snap.turnsSinceLastCompaction > 0) ||
+            (snap.compactThresholdTokens != null &&
+                remainingTokens == 0 &&
+                snap.usedTokens > 0));
     final estPrefix = snap.isCompactThresholdEstimated ? '~' : '';
 
     final String primaryText;
-    if (snap.compactionIntervalTurns != null) {
-      final turnsLeft = math.max(
-        0,
-        snap.compactionIntervalTurns! - snap.turnsSinceLastCompaction,
-      );
+    if (!snap.compactionEnabled) {
       primaryText =
-          '$turnsLeft ${turnsLeft == 1 ? 'turn' : 'turns'} left before compact '
-          '($estPrefix${formatCompactTokens(remaining)} token headroom)';
+          'Auto-compact off · ${formatCompactTokens(snap.tokensRemainingInWindow)} left in window';
+    } else if (invLeft != null && snap.compactionIntervalTurns != null) {
+      final overlap = snap.compactionOverlapSize;
+      final meta = overlap != null
+          ? 'every ${snap.compactionIntervalTurns} · overlap $overlap'
+          : 'every ${snap.compactionIntervalTurns}';
+      primaryText = invLeft == 0 && snap.turnsSinceLastCompaction > 0
+          ? 'Compact due on next turn ($meta)'
+          : '$invLeft ${invLeft == 1 ? 'turn' : 'turns'} left before compact ($meta)';
     } else if (overThreshold) {
       primaryText = 'Compact threshold reached';
     } else {
+      final ratioPct = snap.compactThresholdRatio != null
+          ? (snap.compactThresholdRatio! * 100).round()
+          : 80;
       primaryText =
-          '$estPrefix${formatCompactTokens(remaining)} left before compact'
-          '${snap.isCompactThresholdEstimated ? ' (est. ${(snap.compactThresholdRatio * 100).round()}%)' : ''}';
+          '$estPrefix${formatCompactTokens(remainingTokens)} left before compact'
+          '${snap.isCompactThresholdEstimated ? ' (est. $ratioPct%)' : ''}';
     }
 
-    return Container(
+    final cache = snap.cacheConfig;
+    final summarizer = snap.compactionSummarizerModel;
+    final tooltipText = [
+      if (summarizer != null && summarizer.isNotEmpty)
+        'Summarizer: $summarizer',
+      if (cache != null && cache.enabled)
+        'Context cache: min ${formatCompactTokens(cache.minTokens ?? 0)}'
+            '${cache.ttlSeconds != null ? ' · TTL ${cache.ttlSeconds}s' : ''}',
+    ].join('\n');
+
+    final card = Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
         color: overThreshold
@@ -610,9 +662,11 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
       child: Row(
         children: [
           Icon(
-            overThreshold
-                ? Icons.compress_rounded
-                : Icons.hourglass_bottom_rounded,
+            !snap.compactionEnabled
+                ? Icons.all_inclusive_rounded
+                : overThreshold
+                    ? Icons.compress_rounded
+                    : Icons.hourglass_bottom_rounded,
             size: 14,
             color: overThreshold ? mate.danger : mate.textSecondary,
           ),
@@ -645,6 +699,9 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
         ],
       ),
     );
+
+    if (tooltipText.isEmpty) return card;
+    return Tooltip(message: tooltipText, child: card);
   }
 
   Widget _buildTreemapSection(

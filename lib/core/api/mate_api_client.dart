@@ -259,6 +259,30 @@ class MateApiClient {
     return ClientNotificationsResponse.fromJson(json);
   }
 
+  /// Fetches an agent's model, context window, compaction/cache config, and
+  /// setup token breakdown (`GET /api/client/context?agent=<name>`).
+  /// Returns `null` on 404/403 (older servers without `session_context` or
+  /// non-root agents).
+  Future<AgentContextInfo?> getAgentContext(String agent) async {
+    if (agent.trim().isEmpty) return null;
+    try {
+      final raw = await _sendJson(
+        'GET',
+        '/api/client/context',
+        queryParameters: {'agent': agent},
+      );
+      if (raw is Map<String, dynamic>) {
+        return AgentContextInfo.fromJson(raw);
+      }
+      return null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 403) return null;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Searches the caller's sessions for an agent by message content
   /// (`GET /dashboard/api/workroom/sessions/search`).
   Future<List<Map<String, dynamic>>> searchSessions({

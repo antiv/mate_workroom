@@ -7,6 +7,7 @@ import '../../core/api/api_exceptions.dart';
 import '../../core/api/mate_api_client.dart';
 import '../../core/models/approval_models.dart';
 import '../../core/models/chat_models.dart';
+import '../../core/models/server_models.dart';
 import '../local_tools/local_tools_provider.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
@@ -112,6 +113,7 @@ class ChatState {
     this.selectedSession,
     this.sessionEvents = const [],
     this.detectedModelName,
+    this.agentContext,
     this.messages = const [],
     this.pendingAttachments = const [],
     this.isStreaming = false,
@@ -131,6 +133,7 @@ class ChatState {
   final SessionInfo? selectedSession;
   final List<ChatEvent> sessionEvents;
   final String? detectedModelName;
+  final AgentContextInfo? agentContext;
   final List<ChatMessageItem> messages;
   final List<ChatAttachment> pendingAttachments;
   final bool isStreaming;
@@ -177,6 +180,7 @@ class ChatState {
     SessionInfo? selectedSession,
     List<ChatEvent>? sessionEvents,
     String? detectedModelName,
+    AgentContextInfo? agentContext,
     List<ChatMessageItem>? messages,
     List<ChatAttachment>? pendingAttachments,
     bool? isStreaming,
@@ -190,6 +194,7 @@ class ChatState {
     bool clearLastFailed = false,
     bool clearSelectedSession = false,
     bool clearDetectedModel = false,
+    bool clearAgentContext = false,
     bool clearPreview = false,
   }) {
     return ChatState(
@@ -205,6 +210,9 @@ class ChatState {
       detectedModelName: clearDetectedModel
           ? null
           : (detectedModelName ?? this.detectedModelName),
+      agentContext: clearAgentContext
+          ? null
+          : (agentContext ?? this.agentContext),
       messages: messages ?? this.messages,
       pendingAttachments: pendingAttachments ?? this.pendingAttachments,
       isStreaming: isStreaming ?? this.isStreaming,
@@ -346,6 +354,7 @@ class ChatNotifier extends Notifier<ChatState> {
         selectedAgent: nextAgent,
         clearSelectedSession: nextAgent?.name != currentAgent?.name,
         clearDetectedModel: nextAgent?.name != currentAgent?.name,
+        clearAgentContext: nextAgent?.name != currentAgent?.name,
         sessionEvents: nextAgent?.name != currentAgent?.name
             ? const []
             : state.sessionEvents,
@@ -360,7 +369,7 @@ class ChatNotifier extends Notifier<ChatState> {
                 agentName: nextAgent.name,
               ),
         );
-        unawaited(_detectAgentModel(nextAgent.name));
+        unawaited(_loadAgentContext(nextAgent.name));
         await loadSessionsForAgent(nextAgent.name);
       }
     } catch (e) {
@@ -382,6 +391,7 @@ class ChatNotifier extends Notifier<ChatState> {
       sessions: const [],
       clearSelectedSession: true,
       clearDetectedModel: true,
+      clearAgentContext: true,
       sessionEvents: const [],
       messages: const [],
       pendingAttachments: const [],
@@ -393,8 +403,29 @@ class ChatNotifier extends Notifier<ChatState> {
             agentName: agent.name,
           ),
     );
-    unawaited(_detectAgentModel(agent.name));
+    unawaited(_loadAgentContext(agent.name));
     await loadSessionsForAgent(agent.name);
+  }
+
+  Future<void> _loadAgentContext(String agentName) async {
+    final client = _client;
+    if (client == null) return;
+    final serverInfo = ref.read(authProvider).serverInfo;
+    if (serverInfo == null || serverInfo.supportsSessionContext) {
+      final ctx = await client.getAgentContext(agentName);
+      if (ctx != null && state.selectedAgent?.name == agentName) {
+        state = state.copyWith(
+          agentContext: ctx,
+          detectedModelName:
+              (ctx.model != null && ctx.model!.isNotEmpty)
+                  ? ctx.model
+                  : state.detectedModelName,
+        );
+        return;
+      }
+    }
+    // Fallback for older MATE servers without `session_context`.
+    await _detectAgentModel(agentName);
   }
 
   Future<void> _detectAgentModel(String agentName) async {
@@ -971,10 +1002,11 @@ class ChatNotifier extends Notifier<ChatState> {
             : null;
         final isFileTool =
             call.name == 'local_write_file' || call.name == 'local_read_file';
+        final existedBefore = result['existed_before'] == true;
         final summary = isError
             ? 'Local tool `${call.name}` blocked/error → ${result['error']}'
             : (filePath != null && isFileTool
-                ? '${call.name == 'local_write_file' ? 'Created' : 'Read'} ${p.basename(filePath)}'
+                ? '${call.name == 'local_write_file' ? (existedBefore ? 'Modified' : 'Created') : 'Read'} ${p.basename(filePath)}'
                 : 'Local tool `${call.name}` returned (${result.keys.join(', ')})');
         final fnResp = FunctionResponsePart(
           id: call.id,
@@ -1006,6 +1038,8 @@ class ChatNotifier extends Notifier<ChatState> {
               ? DocumentPreviewRequest(
                   title: p.basename(filePath),
                   filePath: filePath,
+                  initialShowDiff: existedBefore,
+                  revision: DateTime.now().microsecondsSinceEpoch,
                 )
               : null,
         );

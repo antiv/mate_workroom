@@ -15,6 +15,7 @@ import '../../core/theme/mate_theme.dart';
 import '../local_tools/code_executor_service.dart';
 import '../local_tools/document_text_extractor.dart';
 import 'code_block_builder.dart';
+import 'file_diff_utils.dart';
 import 'syntax_highlighter.dart';
 
 class DocumentPreviewRequest {
@@ -24,6 +25,8 @@ class DocumentPreviewRequest {
     this.bytes,
     this.mimeType,
     this.htmlContent,
+    this.initialShowDiff = false,
+    this.revision = 0,
   });
 
   final String title;
@@ -31,6 +34,8 @@ class DocumentPreviewRequest {
   final Uint8List? bytes;
   final String? mimeType;
   final String? htmlContent;
+  final bool initialShowDiff;
+  final int revision;
 }
 
 class DocumentPreviewPanel extends StatefulWidget {
@@ -69,6 +74,9 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
   bool _isDirty = false;
   bool _isSaving = false;
   bool _isRunning = false;
+  bool _showingDiff = false;
+  String? _baselineContent;
+  bool _existedBefore = true;
   CodeExecutionResult? _runResult;
   final _editorController = SyntaxHighlightController();
   final _editorScrollController = ScrollController();
@@ -156,6 +164,20 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
       _textContent != null &&
       _editableTextExts.contains(_format.toLowerCase());
 
+  String get _currentEffectiveText =>
+      _isEditing ? _editorController.text : (_textContent ?? '');
+
+  FileDiffResult? get _currentDiff {
+    if (_baselineContent == null || _textContent == null) return null;
+    return LineDiffEngine.compute(_baselineContent!, _currentEffectiveText);
+  }
+
+  bool get _hasDiff {
+    final d = _currentDiff;
+    if (d == null) return false;
+    return d.hasChanges || !_existedBefore;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -177,7 +199,8 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
     if (oldWidget.request.filePath != widget.request.filePath ||
         oldWidget.request.title != widget.request.title ||
         oldWidget.request.bytes != widget.request.bytes ||
-        oldWidget.request.htmlContent != widget.request.htmlContent) {
+        oldWidget.request.htmlContent != widget.request.htmlContent ||
+        oldWidget.request.revision != widget.request.revision) {
       _load();
     }
   }
@@ -300,9 +323,18 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
             : extracted.content;
         _prepareHtmlPreview(wrapped);
       }
+      final baseline = FileDiffStore.instance.getBaseline(filePath);
+      final baselineText = baseline?.originalContent ?? extracted.content;
+      final existedBefore = baseline?.existedBefore ?? true;
+      final hasDiffOnLoad = baseline != null &&
+          (baseline.originalContent != extracted.content || !existedBefore);
+
       setState(() {
         _format = fmt;
         _textContent = extracted.content;
+        _baselineContent = baselineText;
+        _existedBefore = existedBefore;
+        _showingDiff = widget.request.initialShowDiff && hasDiffOnLoad;
         _isEditing = _codeExts.contains(fmt) && !isLiveWeb;
         _isDirty = false;
         _isLoading = false;
@@ -381,6 +413,13 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
     setState(() => _isSaving = true);
     try {
       final updated = _editorController.text;
+      if (_baselineContent != null) {
+        FileDiffStore.instance.recordBeforeWrite(
+          filePath: path,
+          existedBefore: _existedBefore,
+          originalContent: _baselineContent!,
+        );
+      }
       await File(path).writeAsString(updated, flush: true);
       if (!mounted) return;
       setState(() {
@@ -396,6 +435,92 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
       setState(() => _isSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to save: $e')),
+      );
+    }
+  }
+
+  Future<void> _acceptChanges() async {
+    final path = widget.request.filePath;
+    if (_isDirty && path != null) {
+      await _saveEdits();
+    }
+    if (!mounted) return;
+    if (path != null) {
+      FileDiffStore.instance.clear(path);
+    }
+    setState(() {
+      _baselineContent = _currentEffectiveText;
+      _existedBefore = true;
+      _showingDiff = false;
+    });
+  }
+
+  Future<void> _discardChanges() async {
+    final path = widget.request.filePath;
+    if (path == null || _baselineContent == null) return;
+
+    if (!_existedBefore) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard new file?'),
+          content: Text(
+            'This will delete "${widget.request.title}" because it did not exist before.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: context.mate.danger,
+              ),
+              child: const Text('Delete file'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+      try {
+        final f = File(path);
+        if (f.existsSync()) {
+          await f.delete();
+        }
+        FileDiffStore.instance.clear(path);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Discarded and deleted ${widget.request.title}')),
+        );
+        widget.onClose();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete file: $e')),
+        );
+      }
+      return;
+    }
+
+    try {
+      final restored = _baselineContent!;
+      await File(path).writeAsString(restored, flush: true);
+      FileDiffStore.instance.clear(path);
+      if (!mounted) return;
+      _editorController.text = restored;
+      setState(() {
+        _textContent = restored;
+        _isDirty = false;
+        _showingDiff = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Discarded changes to ${widget.request.title}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to discard changes: $e')),
       );
     }
   }
@@ -460,6 +585,7 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                         children: [
                           Text(
                             '${widget.request.title}${_isDirty ? ' •' : ''}',
+                            maxLines: 1,
                             style: theme.textTheme.labelLarge?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: mate.textPrimary,
@@ -468,10 +594,12 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                           ),
                           if (_format.isNotEmpty)
                             Text(
-                              '${_format.toUpperCase()}${_isEditing ? ' · EDITING' : ''}',
+                              '${_format.toUpperCase()}${_showingDiff ? ' · DIFF' : (_isEditing ? ' · EDITING' : '')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(
                                 fontSize: 10,
-                                color: _isEditing
+                                color: (_showingDiff || _isEditing)
                                     ? mate.accent
                                     : mate.textTertiary,
                               ),
@@ -479,6 +607,17 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                         ],
                       ),
                     ),
+                    if (_hasDiff)
+                      IconButton(
+                        tooltip: _showingDiff ? 'Hide diff' : 'Show diff',
+                        iconSize: 17,
+                        icon: Icon(
+                          Icons.difference_outlined,
+                          color: _showingDiff ? mate.accent : mate.textSecondary,
+                        ),
+                        onPressed: () =>
+                            setState(() => _showingDiff = !_showingDiff),
+                      ),
                     if (_canEdit && _isEditing)
                       IconButton(
                         tooltip: 'Save (${Platform.isMacOS ? '⌘S' : 'Ctrl+S'})',
@@ -581,6 +720,10 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                   ],
                 ),
               ),
+
+              // Changes / Diff action bar
+              if (!_isLoading && _hasDiff)
+                _buildDiffBanner(context, _currentDiff!),
 
               // Body
               Expanded(
@@ -750,6 +893,10 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
 
     final text = _textContent ?? '';
 
+    if (_showingDiff && _hasDiff) {
+      return _buildDiffView(context, _currentDiff!);
+    }
+
     if (_isEditing && _canEdit) {
       return _buildCodeEditor(context);
     }
@@ -915,13 +1062,10 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                           maxLines: null,
                           autocorrect: false,
                           enableSuggestions: false,
-                          onChanged: (_) {
-                            if (!_isDirty) {
-                              setState(() => _isDirty = true);
-                            } else {
-                              // Refresh line count gutter
-                              setState(() {});
-                            }
+                          onChanged: (val) {
+                            setState(() {
+                              _isDirty = val != _textContent;
+                            });
                           },
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontFamily: 'Menlo',
@@ -1082,6 +1226,231 @@ class _DocumentPreviewPanelState extends State<DocumentPreviewPanel> {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: mate.textPrimary,
                   height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDiffBanner(BuildContext context, FileDiffResult diff) {
+    final mate = context.mate;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final addedColor = isDark ? const Color(0xFF5AC576) : const Color(0xFF1F7A3D);
+    final removedColor =
+        isDark ? const Color(0xFFEF6661) : const Color(0xFFCB4644);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: mate.bgSurface2,
+        border: Border(bottom: BorderSide(color: mate.border)),
+      ),
+      child: Row(
+        children: [
+          if (!_existedBefore)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: addedColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                'NEW',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: addedColor,
+                ),
+              ),
+            ),
+          if (!_existedBefore) const SizedBox(width: 6),
+          if (diff.addedCount > 0)
+            Text(
+              '+${diff.addedCount}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: addedColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          if (diff.addedCount > 0 && diff.removedCount > 0)
+            const SizedBox(width: 6),
+          if (diff.removedCount > 0)
+            Text(
+              '-${diff.removedCount}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: removedColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          const Spacer(),
+          TextButton(
+            onPressed: () => setState(() => _showingDiff = !_showingDiff),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              _showingDiff ? 'Code' : 'Diff',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: mate.accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: _acceptChanges,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'Keep',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: mate.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          OutlinedButton.icon(
+            onPressed: _discardChanges,
+            icon: Icon(Icons.undo_rounded, size: 13, color: removedColor),
+            label: Text(
+              'Discard',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: removedColor,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide(color: removedColor.withValues(alpha: 0.45)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiffView(BuildContext context, FileDiffResult diff) {
+    final mate = context.mate;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final addedBg = isDark
+        ? const Color(0xFF2E9E52).withValues(alpha: 0.18)
+        : const Color(0xFF2E9E52).withValues(alpha: 0.13);
+    final removedBg = isDark
+        ? const Color(0xFFEF6661).withValues(alpha: 0.20)
+        : const Color(0xFFCB4644).withValues(alpha: 0.13);
+    final addedSign =
+        isDark ? const Color(0xFF5AC576) : const Color(0xFF1F7A3D);
+    final removedSign =
+        isDark ? const Color(0xFFEF6661) : const Color(0xFFCB4644);
+
+    if (diff.lines.isEmpty) {
+      return Center(
+        child: Text(
+          'No differences.',
+          style: theme.textTheme.bodySmall?.copyWith(color: mate.textSecondary),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: diff.lines.length,
+      itemBuilder: (context, index) {
+        final line = diff.lines[index];
+        final Color? rowBg;
+        final String sign;
+        final Color signColor;
+        switch (line.kind) {
+          case DiffLineKind.added:
+            rowBg = addedBg;
+            sign = '+';
+            signColor = addedSign;
+          case DiffLineKind.removed:
+            rowBg = removedBg;
+            sign = '-';
+            signColor = removedSign;
+          case DiffLineKind.equal:
+            rowBg = null;
+            sign = ' ';
+            signColor = mate.textTertiary;
+        }
+
+        return Container(
+          color: rowBg,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 30,
+                child: Text(
+                  line.oldLineNumber?.toString() ?? '',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: mate.textTertiary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 30,
+                child: Text(
+                  line.newLineNumber?.toString() ?? '',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: mate.textTertiary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 14,
+                child: Text(
+                  sign,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w700,
+                    color: signColor,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SelectableText(
+                  line.text.isEmpty ? ' ' : line.text,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: mate.textPrimary,
+                  ),
                 ),
               ),
             ],

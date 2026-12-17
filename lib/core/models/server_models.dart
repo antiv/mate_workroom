@@ -74,6 +74,7 @@ class ServerInfo {
   bool get supportsAppSignIn => features.contains('app_sign_in');
   bool get supportsClientTools => features.contains('client_tools');
   bool get supportsNotifications => features.contains('notifications');
+  bool get supportsSessionContext => features.contains('session_context');
 
   factory ServerInfo.fromJson(Map<String, dynamic> json) {
     final rawFeatures = json['features'];
@@ -406,4 +407,129 @@ class UserRateLimitStatus {
 
   final UserRateLimitConfig config;
   final RateLimitUsageSnapshot usage;
+}
+
+class AgentCompactionConfig {
+  const AgentCompactionConfig({
+    this.enabled = false,
+    this.mode,
+    this.interval,
+    this.overlapSize,
+    this.tokenThreshold,
+    this.summarizerModel,
+  });
+
+  final bool enabled;
+  final String? mode; // 'invocations' | 'tokens'
+  final int? interval;
+  final int? overlapSize;
+  final int? tokenThreshold;
+  final String? summarizerModel;
+
+  factory AgentCompactionConfig.fromJson(Map<String, dynamic> json) {
+    return AgentCompactionConfig(
+      enabled: (json['enabled'] as bool?) ?? false,
+      mode: json['mode'] as String?,
+      interval: (json['interval'] as num?)?.toInt(),
+      overlapSize: (json['overlap_size'] as num?)?.toInt(),
+      tokenThreshold: (json['token_threshold'] as num?)?.toInt(),
+      summarizerModel: json['summarizer_model'] as String?,
+    );
+  }
+}
+
+class AgentCacheConfig {
+  const AgentCacheConfig({
+    this.enabled = false,
+    this.minTokens,
+    this.ttlSeconds,
+    this.cacheIntervals,
+  });
+
+  final bool enabled;
+  final int? minTokens;
+  final int? ttlSeconds;
+  final int? cacheIntervals;
+
+  factory AgentCacheConfig.fromJson(Map<String, dynamic> json) {
+    return AgentCacheConfig(
+      enabled: (json['enabled'] as bool?) ?? false,
+      minTokens: (json['min_tokens'] as num?)?.toInt(),
+      ttlSeconds: (json['ttl_seconds'] as num?)?.toInt(),
+      cacheIntervals: (json['cache_intervals'] as num?)?.toInt(),
+    );
+  }
+}
+
+class AgentSetupBreakdown {
+  const AgentSetupBreakdown({
+    this.systemPromptTokens,
+    this.serverToolCatalogTokens,
+    this.serverMcpTokens,
+    this.skillsTokens,
+    this.memoriesTokens,
+  });
+
+  final int? systemPromptTokens;
+  final int? serverToolCatalogTokens;
+  final int? serverMcpTokens;
+  final int? skillsTokens;
+  final int? memoriesTokens;
+
+  bool get hasAny =>
+      (systemPromptTokens ?? 0) > 0 ||
+      (serverToolCatalogTokens ?? 0) > 0 ||
+      (serverMcpTokens ?? 0) > 0 ||
+      (skillsTokens ?? 0) > 0 ||
+      (memoriesTokens ?? 0) > 0;
+
+  factory AgentSetupBreakdown.fromJson(Map<String, dynamic> json) {
+    return AgentSetupBreakdown(
+      systemPromptTokens: (json['system_prompt_tokens'] as num?)?.toInt(),
+      serverToolCatalogTokens:
+          (json['server_tool_catalog_tokens'] as num?)?.toInt(),
+      serverMcpTokens: (json['server_mcp_tokens'] as num?)?.toInt(),
+      skillsTokens: (json['skills_tokens'] as num?)?.toInt(),
+      memoriesTokens: (json['memories_tokens'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// Response of `GET /api/client/context?agent=<name>` (`session_context` feature).
+class AgentContextInfo {
+  const AgentContextInfo({
+    required this.agent,
+    this.model,
+    this.contextWindow,
+    this.compaction = const AgentCompactionConfig(),
+    this.cache = const AgentCacheConfig(),
+    this.setupBreakdown = const AgentSetupBreakdown(),
+  });
+
+  final String agent;
+  final String? model;
+  final int? contextWindow;
+  final AgentCompactionConfig compaction;
+  final AgentCacheConfig cache;
+  final AgentSetupBreakdown setupBreakdown;
+
+  factory AgentContextInfo.fromJson(Map<String, dynamic> json) {
+    final rawCompaction = json['compaction'];
+    final rawCache = json['cache'];
+    final rawSetup = json['setup_breakdown'];
+    return AgentContextInfo(
+      agent: (json['agent'] as String?) ?? '',
+      model: json['model'] as String?,
+      contextWindow: (json['context_window'] as num?)?.toInt(),
+      compaction: rawCompaction is Map<String, dynamic>
+          ? AgentCompactionConfig.fromJson(rawCompaction)
+          : const AgentCompactionConfig(),
+      cache: rawCache is Map<String, dynamic>
+          ? AgentCacheConfig.fromJson(rawCache)
+          : const AgentCacheConfig(),
+      setupBreakdown: rawSetup is Map<String, dynamic>
+          ? AgentSetupBreakdown.fromJson(rawSetup)
+          : const AgentSetupBreakdown(),
+    );
+  }
 }

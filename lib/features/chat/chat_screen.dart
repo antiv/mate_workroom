@@ -507,6 +507,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       events: chat.sessionEvents,
       clientTools: localTools.activeDeclarations,
       modelName: chat.detectedModelName,
+      serverContext: chat.agentContext,
     );
     return CallbackShortcuts(
       bindings: {

@@ -1,5 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mate_desktop/core/api/mate_api_client.dart';
+import 'package:mate_desktop/core/auth/token_storage.dart';
 import 'package:mate_desktop/core/models/chat_models.dart';
 import 'package:mate_desktop/core/theme/mate_theme.dart';
 import 'package:mate_desktop/features/chat/context_inspector_models.dart';
@@ -252,6 +258,98 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Visual'), findsOneWidget);
       expect(find.textContaining('"used_tokens": 64000'), findsOneWidget);
+    });
+
+    test('parses GET /api/client/context contract and feeds granular setup & invocation compaction',
+        () async {
+      final storage = InMemoryTokenStorage();
+      await storage.write(
+        'srv',
+        const TokenPair(accessToken: 'at', refreshToken: 'rt'),
+      );
+      final mockHttp = MockClient((req) async {
+        expect(req.url.path, '/api/client/context');
+        expect(req.url.queryParameters['agent'], 'bot');
+        return http.Response(
+          jsonEncode({
+            'agent': 'bot',
+            'model': 'gemini/gemini-2.5-flash',
+            'context_window': 1048576,
+            'compaction': {
+              'enabled': true,
+              'mode': 'invocations',
+              'interval': 3,
+              'overlap_size': 1,
+              'token_threshold': null,
+              'summarizer_model': 'gemini/gemini-2.5-flash',
+            },
+            'cache': {
+              'enabled': true,
+              'min_tokens': 2048,
+              'ttl_seconds': 600,
+              'cache_intervals': 5,
+            },
+            'setup_breakdown': {
+              'system_prompt_tokens': 620,
+              'server_tool_catalog_tokens': 5500,
+              'server_mcp_tokens': 1200,
+              'skills_tokens': 2800,
+              'memories_tokens': 450,
+            },
+          }),
+          200,
+        );
+      });
+
+      final client = MateApiClient(
+        serverId: 'srv',
+        baseUri: Uri.parse('http://localhost:8000'),
+        tokenStorage: storage,
+        httpClient: mockHttp,
+      );
+
+      final serverCtx = await client.getAgentContext('bot');
+      expect(serverCtx, isNotNull);
+      expect(serverCtx!.model, 'gemini/gemini-2.5-flash');
+      expect(serverCtx.contextWindow, 1048576);
+      expect(serverCtx.compaction.enabled, isTrue);
+      expect(serverCtx.compaction.mode, 'invocations');
+      expect(serverCtx.compaction.interval, 3);
+      expect(serverCtx.compaction.overlapSize, 1);
+
+      final snap = ContextInspectorAnalyzer.analyze(
+        events: const [
+          ChatEvent(
+            id: 'e1',
+            invocationId: 'inv-1',
+            role: 'user',
+            author: 'user',
+            text: 'Hi',
+          ),
+          ChatEvent(
+            id: 'e2',
+            invocationId: 'inv-2',
+            role: 'user',
+            author: 'user',
+            text: 'Second turn',
+          ),
+        ],
+        serverContext: serverCtx,
+      );
+
+      expect(snap.hasServerContext, isTrue);
+      expect(snap.contextWindow, 1048576);
+      expect(snap.isContextWindowEstimated, isFalse);
+      expect(snap.turnsSinceLastCompaction, 2);
+      expect(snap.invocationsRemainingBeforeCompact, 1);
+      expect(snap.compactThresholdTokens, isNull);
+
+      final setupCats = snap.setupSlices.map((s) => s.category).toSet();
+      expect(setupCats, contains(ContextCategory.systemPrompt));
+      expect(setupCats, contains(ContextCategory.serverToolCatalog));
+      expect(setupCats, contains(ContextCategory.serverMcp));
+      expect(setupCats, contains(ContextCategory.skills));
+      expect(setupCats, contains(ContextCategory.memories));
     });
   });
 }
