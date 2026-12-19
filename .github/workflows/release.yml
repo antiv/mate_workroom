@@ -79,7 +79,7 @@ jobs:
             xcrun stapler staple dist/MATE-Workroom-macos.dmg
           fi
           rm -rf /tmp/mate_dmg_stage cert.p12
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mate-workroom-macos-dmg
           path: dist/MATE-Workroom-macos.dmg
@@ -110,7 +110,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/MATE-Workroom-windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mate-workroom-windows-zip
           path: dist/MATE-Workroom-windows-x64.zip
@@ -141,7 +141,7 @@ jobs:
           done
           mkdir -p dist
           tar -czf dist/MATE-Workroom-linux-x64.tar.gz -C build/linux/x64/release/bundle .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mate-workroom-linux-tar
           path: dist/MATE-Workroom-linux-x64.tar.gz
@@ -152,11 +152,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: release-assets/*
