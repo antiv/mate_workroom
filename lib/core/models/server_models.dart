@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class ServerProfile {
   const ServerProfile({
     required this.id,
@@ -530,6 +532,191 @@ class AgentContextInfo {
       setupBreakdown: rawSetup is Map<String, dynamic>
           ? AgentSetupBreakdown.fromJson(rawSetup)
           : const AgentSetupBreakdown(),
+    );
+  }
+}
+
+class WorkspaceSkillSummary {
+  const WorkspaceSkillSummary({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.version = 1,
+    this.updatedAt,
+    this.agentsUsing = const [],
+  });
+
+  final int id;
+  final String name;
+  final String description;
+  final int version;
+  final String? updatedAt;
+  final List<String> agentsUsing;
+
+  factory WorkspaceSkillSummary.fromJson(Map<String, dynamic> json) {
+    final rawAgents = json['agents'] ?? json['agents_using'];
+    return WorkspaceSkillSummary(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      version: (json['version'] as num?)?.toInt() ?? 1,
+      updatedAt: json['updated_at'] as String?,
+      agentsUsing: rawAgents is List
+          ? rawAgents.map((e) => e.toString()).toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+class WorkspaceSkillDetail {
+  const WorkspaceSkillDetail({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.version = 1,
+    this.skillMd = '',
+    this.files = const {},
+  });
+
+  final int id;
+  final String name;
+  final String description;
+  final int version;
+  final String skillMd;
+  final Map<String, String> files;
+
+  factory WorkspaceSkillDetail.fromJson(Map<String, dynamic> json) {
+    final rawFiles = json['files'];
+    final parsedFiles = <String, String>{};
+    if (rawFiles is Map) {
+      for (final e in rawFiles.entries) {
+        parsedFiles[e.key.toString()] = e.value?.toString() ?? '';
+      }
+    }
+    return WorkspaceSkillDetail(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      version: (json['version'] as num?)?.toInt() ?? 1,
+      skillMd: (json['skill_md'] as String?) ?? '',
+      files: parsedFiles,
+    );
+  }
+}
+
+class SkillCatalogItem {
+  const SkillCatalogItem({
+    required this.name,
+    this.description = '',
+    this.skillMd = '',
+    this.files = const {},
+    this.inWorkspace = false,
+  });
+
+  final String name;
+  final String description;
+  final String skillMd;
+  final Map<String, String> files;
+  final bool inWorkspace;
+
+  factory SkillCatalogItem.fromJson(Map<String, dynamic> json) {
+    final rawFiles = json['files'];
+    final parsedFiles = <String, String>{};
+    if (rawFiles is Map) {
+      for (final e in rawFiles.entries) {
+        parsedFiles[e.key.toString()] = e.value?.toString() ?? '';
+      }
+    }
+    return SkillCatalogItem(
+      name: (json['name'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      skillMd: (json['skill_md'] as String?) ?? '',
+      files: parsedFiles,
+      inWorkspace: (json['in_workspace'] as bool?) ?? false,
+    );
+  }
+}
+
+class GeneratedSkillDraft {
+  const GeneratedSkillDraft({
+    required this.skillMd,
+    this.files = const {},
+    this.errors = const [],
+    this.notes = const [],
+    this.model,
+  });
+
+  final String skillMd;
+  final Map<String, String> files;
+  final List<String> errors;
+  final List<String> notes;
+  final String? model;
+
+  factory GeneratedSkillDraft.fromJson(Map<String, dynamic> json) {
+    final check = json['check'] is Map<String, dynamic>
+        ? json['check'] as Map<String, dynamic>
+        : json;
+    final rawFiles = check['files'];
+    final parsedFiles = <String, String>{};
+    if (rawFiles is Map) {
+      for (final e in rawFiles.entries) {
+        parsedFiles[e.key.toString()] = e.value?.toString() ?? '';
+      }
+    }
+    return GeneratedSkillDraft(
+      skillMd: (check['skill_md'] as String?) ?? '',
+      files: parsedFiles,
+      errors: check['errors'] is List
+          ? (check['errors'] as List).map((e) => e.toString()).toList(growable: false)
+          : const [],
+      notes: check['notes'] is List
+          ? (check['notes'] as List).map((e) => e.toString()).toList(growable: false)
+          : const [],
+      model: json['model'] as String?,
+    );
+  }
+}
+
+class DashboardAgentConfig {
+  const DashboardAgentConfig({
+    required this.id,
+    required this.name,
+    this.type = 'llm',
+    this.description = '',
+    this.skills = const [],
+    this.raw = const {},
+  });
+
+  final int id;
+  final String name;
+  final String type;
+  final String description;
+  final List<String> skills;
+  final Map<String, dynamic> raw;
+
+  factory DashboardAgentConfig.fromJson(Map<String, dynamic> json) {
+    var parsedSkills = <String>[];
+    final rawToolCfg = json['tool_config'];
+    Map<String, dynamic>? toolMap;
+    if (rawToolCfg is Map<String, dynamic>) {
+      toolMap = rawToolCfg;
+    } else if (rawToolCfg is String && rawToolCfg.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawToolCfg);
+        if (decoded is Map<String, dynamic>) toolMap = decoded;
+      } catch (_) {}
+    }
+    final rawSkills = toolMap?['skills'];
+    if (rawSkills is List) {
+      parsedSkills = rawSkills.map((e) => e.toString()).toList(growable: false);
+    }
+    return DashboardAgentConfig(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] as String?) ?? '',
+      type: (json['type'] as String?) ?? 'llm',
+      description: (json['description'] as String?) ?? '',
+      skills: parsedSkills,
+      raw: json,
     );
   }
 }

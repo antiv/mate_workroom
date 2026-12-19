@@ -198,6 +198,8 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
         isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0D9488),
       ContextCategory.memories =>
         isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+      ContextCategory.projectRules =>
+        isDark ? const Color(0xFFA3E635) : const Color(0xFF4D7C0F),
       ContextCategory.clientTools =>
         isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
       ContextCategory.localMcp =>
@@ -221,6 +223,7 @@ class _ContextInspectorPanelState extends State<ContextInspectorPanel> {
       ContextCategory.serverMcp => Icons.hub_outlined,
       ContextCategory.skills => Icons.auto_stories_outlined,
       ContextCategory.memories => Icons.bookmark_border_rounded,
+      ContextCategory.projectRules => Icons.rule_folder_outlined,
       ContextCategory.clientTools => Icons.laptop_mac_rounded,
       ContextCategory.localMcp => Icons.extension_outlined,
       ContextCategory.serverSetup => Icons.dns_outlined,

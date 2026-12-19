@@ -9,6 +9,7 @@ import '../../core/models/approval_models.dart';
 import '../../core/models/chat_models.dart';
 import '../../core/models/server_models.dart';
 import '../local_tools/local_tools_provider.dart';
+import '../local_tools/project_rules_service.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
 import '../../platform/platform_capabilities.dart';
@@ -45,6 +46,7 @@ class ChatMessageItem {
     this.author,
     this.isStreaming = false,
     this.isToolEvent = false,
+    this.alwaysShowToolEvent = false,
     this.attachments = const [],
     this.artifacts = const [],
     this.inlineApproval,
@@ -58,6 +60,7 @@ class ChatMessageItem {
   final String? author;
   final bool isStreaming;
   final bool isToolEvent;
+  final bool alwaysShowToolEvent;
   final List<ChatAttachment> attachments;
   final List<ArtifactRef> artifacts;
   final InlineApprovalData? inlineApproval;
@@ -94,6 +97,7 @@ class ChatMessageItem {
       author: author ?? this.author,
       isStreaming: isStreaming ?? this.isStreaming,
       isToolEvent: isToolEvent,
+      alwaysShowToolEvent: alwaysShowToolEvent,
       attachments: attachments,
       artifacts: artifacts ?? this.artifacts,
       inlineApproval: inlineApproval ?? this.inlineApproval,
@@ -152,7 +156,8 @@ class ChatState {
   List<ChatMessageItem> get visibleMessages {
     if (showToolCalls) return messages;
     return messages
-        .where((m) => !m.isToolEvent || m.localFilePath != null)
+        .where((m) =>
+            !m.isToolEvent || m.localFilePath != null || m.alwaysShowToolEvent)
         .toList(growable: false);
   }
 
@@ -405,6 +410,13 @@ class ChatNotifier extends Notifier<ChatState> {
     );
     unawaited(_loadAgentContext(agent.name));
     await loadSessionsForAgent(agent.name);
+  }
+
+  Future<void> reloadActiveAgentContext() async {
+    final agent = state.selectedAgent;
+    if (agent != null) {
+      await _loadAgentContext(agent.name);
+    }
   }
 
   Future<void> _loadAgentContext(String agentName) async {
@@ -703,7 +715,20 @@ class ChatNotifier extends Notifier<ChatState> {
       attachments: attachments,
     );
 
+    final localTools = ref.read(localToolsProvider);
+    final projectRules = (isFirstTurn &&
+            PlatformCapabilities.supportsLocalTools &&
+            localTools.enabled &&
+            localTools.allowedFolders.isNotEmpty)
+        ? ProjectRulesService.discoverSync(localTools.allowedFolders)
+        : null;
+
     final parts = <Map<String, dynamic>>[
+      if (projectRules != null)
+        {
+          'text':
+              '[Project instructions from ${projectRules.fileName}]\n${projectRules.content}\n[End project instructions]',
+        },
       if (text.isNotEmpty) {'text': text},
       for (final att in attachments) att.toRequestPart(),
     ];
@@ -792,7 +817,7 @@ class ChatNotifier extends Notifier<ChatState> {
     );
   }
 
-  static const int _maxToolRoundsPerTurn = 8;
+  static const int _maxToolRoundsPerTurn = 35;
 
   Future<void> stopStreaming() async {
     await _cancelStream();
@@ -870,14 +895,16 @@ class ChatNotifier extends Notifier<ChatState> {
           if (fc.name == 'adk_request_confirmation') continue;
           if (lrtIds.contains(fc.id)) continue;
           if (seenServerToolCallIds.add(fc.id)) {
+            final skillSummary = _formatSkillToolCall(fc);
             state = state.copyWith(
               messages: [
                 ...state.messages,
                 ChatMessageItem(
                   id: _nextId(),
                   role: 'tool',
-                  text: 'Agent tool `${fc.name}`(${fc.args})',
+                  text: skillSummary ?? 'Agent tool `${fc.name}`(${fc.args})',
                   isToolEvent: true,
+                  alwaysShowToolEvent: skillSummary != null,
                 ),
               ],
             );
@@ -1000,14 +1027,34 @@ class ChatNotifier extends Notifier<ChatState> {
         final filePath = (!isError && result['path'] is String)
             ? result['path'] as String
             : null;
-        final isFileTool =
-            call.name == 'local_write_file' || call.name == 'local_read_file';
+        final isFileTool = call.name == 'local_write_file' ||
+            call.name == 'local_edit_file' ||
+            call.name == 'local_read_file';
+        final isFileMutation = call.name == 'local_write_file' ||
+            call.name == 'local_edit_file';
         final existedBefore = result['existed_before'] == true;
-        final summary = isError
-            ? 'Local tool `${call.name}` blocked/error → ${result['error']}'
-            : (filePath != null && isFileTool
-                ? '${call.name == 'local_write_file' ? (existedBefore ? 'Modified' : 'Created') : 'Read'} ${p.basename(filePath)}'
-                : 'Local tool `${call.name}` returned (${result.keys.join(', ')})');
+        String summary;
+        if (isError) {
+          summary = 'Local tool `${call.name}` blocked/error → ${result['error']}';
+        } else if (filePath != null && call.name == 'local_edit_file') {
+          final added = (result['added_lines'] as num?)?.toInt() ?? 0;
+          final removed = (result['removed_lines'] as num?)?.toInt() ?? 0;
+          summary = 'Edited ${p.basename(filePath)} (+$added -$removed)';
+        } else if (filePath != null && isFileTool) {
+          summary =
+              '${call.name == 'local_write_file' ? (existedBefore ? 'Modified' : 'Created') : 'Read'} ${p.basename(filePath)}';
+        } else if (call.name == 'local_grep') {
+          final cnt = (result['match_count'] as num?)?.toInt() ?? 0;
+          summary = 'Searched "${call.args['query'] ?? ''}" ($cnt matches)';
+        } else if (call.name == 'local_find_files') {
+          final cnt = (result['count'] as num?)?.toInt() ?? 0;
+          summary = 'Found $cnt files';
+        } else if (call.name == 'local_run_command') {
+          final code = (result['exit_code'] as num?)?.toInt() ?? 0;
+          summary = 'Ran `${call.args['command'] ?? ''}` (exit $code)';
+        } else {
+          summary = 'Local tool `${call.name}` returned (${result.keys.join(', ')})';
+        }
         final fnResp = FunctionResponsePart(
           id: call.id,
           name: call.name,
@@ -1034,11 +1081,12 @@ class ChatNotifier extends Notifier<ChatState> {
               timestamp: DateTime.now().millisecondsSinceEpoch / 1000.0,
             ),
           ],
-          activePreview: (call.name == 'local_write_file' && filePath != null)
+          activePreview: (isFileMutation && filePath != null)
               ? DocumentPreviewRequest(
                   title: p.basename(filePath),
                   filePath: filePath,
-                  initialShowDiff: existedBefore,
+                  initialShowDiff:
+                      call.name == 'local_edit_file' || existedBefore,
                   revision: DateTime.now().microsecondsSinceEpoch,
                 )
               : null,
@@ -1068,6 +1116,43 @@ class ChatNotifier extends Notifier<ChatState> {
         await loadSessionsForAgent(agentName);
       } catch (_) {}
     }
+  }
+
+  static String? _formatSkillToolCall(FunctionCallPart fc) {
+    final skillName = (fc.args['name'] ??
+            fc.args['skill_name'] ??
+            fc.args['skill'] ??
+            '')
+        .toString()
+        .trim();
+    if (fc.name == 'load_skill') {
+      return skillName.isNotEmpty
+          ? 'Used skill: $skillName'
+          : 'Loaded agent skill';
+    }
+    if (fc.name == 'load_skill_resource') {
+      final path =
+          (fc.args['path'] ?? fc.args['file_path'] ?? '').toString().trim();
+      final label = [
+        if (skillName.isNotEmpty) skillName,
+        if (path.isNotEmpty) path,
+      ].join('/');
+      return label.isNotEmpty
+          ? 'Read skill resource: $label'
+          : 'Read skill resource';
+    }
+    if (fc.name == 'run_skill_script') {
+      final script =
+          (fc.args['script'] ?? fc.args['path'] ?? '').toString().trim();
+      final label = [
+        if (skillName.isNotEmpty) skillName,
+        if (script.isNotEmpty) script,
+      ].join('/');
+      return label.isNotEmpty
+          ? 'Ran skill script: $label'
+          : 'Ran skill script';
+    }
+    return null;
   }
 
   InlineApprovalData _parseConfirmationCall(FunctionCallPart call) {
@@ -1187,28 +1272,37 @@ class ChatNotifier extends Notifier<ChatState> {
             ),
           );
         } else {
+          final skillSummary = _formatSkillToolCall(call);
           items.add(
             ChatMessageItem(
               id: _nextId(),
               role: 'tool',
-              text: 'Tool call `${call.name}`(${call.args})',
+              text: skillSummary ?? 'Tool call `${call.name}`(${call.args})',
               isToolEvent: true,
+              alwaysShowToolEvent: skillSummary != null,
             ),
           );
         }
       }
       for (final fr in event.functionResponses) {
-        if (fr.name == 'local_write_file' || fr.name == 'local_read_file') {
+        if (fr.name == 'local_write_file' ||
+            fr.name == 'local_edit_file' ||
+            fr.name == 'local_read_file') {
           final filePath = fr.response['path'];
           if (filePath is String &&
               filePath.isNotEmpty &&
               !fr.response.containsKey('error')) {
+            final label = switch (fr.name) {
+              'local_edit_file' => 'Edited',
+              'local_write_file' =>
+                fr.response['existed_before'] == true ? 'Modified' : 'Created',
+              _ => 'Read',
+            };
             items.add(
               ChatMessageItem(
                 id: _nextId(),
                 role: 'tool',
-                text:
-                    '${fr.name == 'local_write_file' ? 'Created' : 'Read'} ${p.basename(filePath)}',
+                text: '$label ${p.basename(filePath)}',
                 isToolEvent: true,
                 localFilePath: filePath,
               ),

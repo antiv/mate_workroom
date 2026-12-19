@@ -18,6 +18,7 @@ enum ContextCategory {
   serverMcp,
   skills,
   memories,
+  projectRules,
   clientTools,
   localMcp,
   serverSetup,
@@ -37,6 +38,7 @@ extension ContextCategoryInfo on ContextCategory {
         ContextCategory.serverMcp => 'MCP tools',
         ContextCategory.skills => 'Skills',
         ContextCategory.memories => 'Memories',
+        ContextCategory.projectRules => 'Project rules (AGENTS.md)',
         ContextCategory.clientTools => 'Client tools',
         ContextCategory.localMcp => 'Local MCP',
         ContextCategory.serverSetup => 'System & server setup',
@@ -48,6 +50,7 @@ extension ContextCategoryInfo on ContextCategory {
         ContextCategory.serverMcp ||
         ContextCategory.skills ||
         ContextCategory.memories ||
+        ContextCategory.projectRules ||
         ContextCategory.clientTools ||
         ContextCategory.localMcp ||
         ContextCategory.serverSetup =>
@@ -373,6 +376,7 @@ class ContextInspectorAnalyzer {
     List<ClientToolDeclaration> clientTools = const [],
     String? modelName,
     AgentContextInfo? serverContext,
+    int projectRulesTokens = 0,
   }) {
     // Resolve model name: server context -> latest event -> fallback.
     String? effectiveModel =
@@ -630,6 +634,9 @@ class ContextInspectorAnalyzer {
         rawLocalMcpTokens,
         count: localMcpCount,
       );
+    }
+    if (projectRulesTokens > 0) {
+      addRaw(ContextCategory.projectRules, projectRulesTokens);
     }
 
     final sb = serverContext?.setupBreakdown;

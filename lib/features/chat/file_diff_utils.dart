@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 enum DiffLineKind { equal, added, removed }
 
 class DiffLine {
@@ -239,12 +241,21 @@ class FileChangeBaseline {
 
 /// In-memory session tracker of pre-edit file baselines so the user can inspect
 /// diffs and discard changes for any file edited by the agent or in the editor.
-class FileDiffStore {
+class FileDiffStore extends ChangeNotifier {
   FileDiffStore._();
 
   static final FileDiffStore instance = FileDiffStore._();
 
   final Map<String, FileChangeBaseline> _baselines = {};
+
+  /// All currently tracked file baselines, newest first.
+  List<FileChangeBaseline> get entries {
+    final list = _baselines.values.toList(growable: false)
+      ..sort((a, b) => b.capturedAt.compareTo(a.capturedAt));
+    return list;
+  }
+
+  int get count => _baselines.length;
 
   /// Records a baseline for [filePath] if one is not already tracked (preserving
   /// the earliest pre-edit content across multiple consecutive edits until the
@@ -254,22 +265,31 @@ class FileDiffStore {
     required bool existedBefore,
     required String originalContent,
   }) {
-    if (_baselines.containsKey(filePath)) return;
+    if (_baselines.containsKey(filePath)) {
+      notifyListeners();
+      return;
+    }
     _baselines[filePath] = FileChangeBaseline(
       filePath: filePath,
       existedBefore: existedBefore,
       originalContent: originalContent,
       capturedAt: DateTime.now(),
     );
+    notifyListeners();
   }
 
   FileChangeBaseline? getBaseline(String filePath) => _baselines[filePath];
 
   void clear(String filePath) {
-    _baselines.remove(filePath);
+    if (_baselines.remove(filePath) != null) {
+      notifyListeners();
+    }
   }
 
   void clearAll() {
-    _baselines.clear();
+    if (_baselines.isNotEmpty) {
+      _baselines.clear();
+      notifyListeners();
+    }
   }
 }

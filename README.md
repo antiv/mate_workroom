@@ -24,27 +24,29 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
 
 ## Features
 
-- **Multi-Server & Workspace Support**
+- **Multi-Server, Workspace & Usage Analytics**
   - Connect to multiple MATE 2.3+ servers with OAuth 2.0 PKCE (`S256`) loopback sign-in and single-flight token refresh.
-  - Switch workspaces seamlessly (`X-MATE-Workspace`), manage signed-in devices (**Connected Apps**), and inspect **My Usage & Cost** (`24h / 7d / 30d`).
-- **Rich Streaming Chat & Multi-Agent UX**
-  - Real-time SSE streaming (`/run_sse`) with **Live Sub-Agent Handoff** indicators (`event.author`), automatic session titling, per-session composer drafts, retry on failed messages, and thumbs up/down feedback.
-  - Command Palette (`⌘K` / `Ctrl+K`) searching agents, sessions, and server message history.
-  - Drag & Drop attachments, clipboard image/file paste (`⌘V`), and macOS interactive **Screenshot** capture (`screencapture -i`).
-- **Per-Agent Local Tools, File Explorer & MCP Studio**
-  - Saved independently per agent (`serverId::agentName`), with **Ask (Default)** vs **⚡ Turbo (Auto-approve)** approval modes.
-  - Symlink-safe local folder access (`local_list_directory`, `local_read_file`, `local_write_file` with Unicode PDF, DOCX, XLSX, PPTX, RTF, and fast `source_path` conversion).
-  - Right-side **File Explorer** with persistent folder state, 1-click preview, and mention-in-chat.
-  - **MCP Studio**: local `stdio` + remote Streamable HTTP MCP servers, custom `env` variables, live `stderr` logs, built-in presets, and 1-click import from `claude_desktop_config.json`.
-  - **Opt-in Local Code Executor** (`python`, `node`, `dart`, `bash`) with strict timeouts and output console.
-- **Document Preview, Code Editor & Embedded Browser**
-  - Resizable split panels with visual PDFKit pages, DOCX, XLSX/CSV DataTable, PPTX slides, Markdown, images, and a syntax-highlighted **Code Editor** with `⌘S` save and **Run ▶**.
-  - **Live HTML / SVG Preview** for both local files and fenced chat code blocks.
-  - Built-in **Embedded Browser** across all desktop platforms (`WKWebView` on macOS, Microsoft Edge WebView2 on Windows, WebKitGTK on Linux) with URL bar, navigation controls, and "Send URL to chat".
-- **Human-in-the-Loop Approvals & Desktop Integration**
-  - Inline approval cards, **Approvals Inbox** with live `expires_at` countdowns, background notifications poller, and **System Tray** Quick-Approve/Reject menu.
-  - Native macOS global hotkey (**`⌥Space`**) to summon or hide the app from anywhere.
-  - Built-in **Onboarding & Help Center** (`?` button) with shortcuts and ready-to-try demo prompts.
+  - Switch workspaces seamlessly (`X-MATE-Workspace`), manage signed-in devices (**Connected Apps**), and inspect **My Usage, Cost & Active Rate Limits** (`24h / 7d / 30d`).
+  - **Automated In-App Self-Updater**: downloads the OS release bundle with live progress, atomically replaces the app, and restarts automatically (macOS `.dmg`, Windows `.zip`, Linux `.tar.gz`).
+- **OpenCode-Style Live Context Inspector**
+  - Top-bar circular token ring (`%` + compact count) opening a resizable **Context** panel integrated with `GET /api/client/context`.
+  - Shows exact model & context window, cache hit %, remaining turns/tokens before compaction, turn-by-turn growth chart (`Added` / `Total` / `Cache`), treemap breakdown, **Session** & **Setup & rules** (`System`, `Tool catalog`, `MCP`, `Skills`, `Memories`, `Client tools`, `AGENTS.md`), and `Raw` JSON export.
+- **Coding Agent Suite, Git-Style Diffs & Changes Panel**
+  - Quick **Project Folder Switcher** in the collapsible left sidebar (`AGENTS` and `RECENT CHATS` collapse dynamically).
+  - Full local coding toolset (up to 35 rounds/turn): `local_find_files`, `local_grep`, line-range `local_read_file`, surgical `local_edit_file`, `local_write_file`, `local_list_directory`, `local_run_code`, and `local_run_command` (shell execution with explicit per-call approval and output mirrored to the Terminal).
+  - **Git-Style File Diff & Discard Changes**: automatic `+N / -M` added/removed line highlighting with 1-click **Keep** or **Discard** (revert on disk), plus a multi-file **Changes & Git** panel (`git status` + `HEAD` diff, **Keep all** / **Discard all**).
+  - **`@` File Mentions** autocomplete in the chat composer and automatic **`AGENTS.md` / `CLAUDE.md`** project rules injection on new sessions.
+- **MATE Skills Manager & Inline Skill Visibility**
+  - Manage workspace skills directly in desktop (**Skills** sidebar view): browse/install from the built-in **MATE Catalog**, create/edit `SKILL.md` versions, **AI Generate** drafts, auto-assign new skills to your active agent, and assign/unassign skills across any workspace agent.
+  - Always-visible inline **`Used skill: <name>`** badges in chat whenever an agent invokes `load_skill`, `load_skill_resource`, or `run_skill_script`.
+- **Interactive PTY Terminal, Editable Canvas & MCP Studio**
+  - Multi-tab interactive **PTY Terminal** (`⌘J` / `Ctrl+J`) supporting macOS, Linux, PowerShell, and Windows CMD.
+  - **Editable Canvas & Live Preview** (`⌘E` / `Ctrl+E`) for Markdown, HTML, SVG, Mermaid, and JSON.
+  - **MCP Studio**: local `stdio` + remote Streamable HTTP MCP servers, custom `env` variables, live logs, categorized catalog, and 1-click import from `claude_desktop_config.json`.
+  - **Document Preview, Code Editor & Embedded Browser**: visual PDFKit pages, DOCX/XLSX/PPTX/Markdown/images, syntax-highlighted Code Editor (`⌘S`, **Run ▶**), and cross-platform Embedded Browser.
+- **Human-in-the-Loop Approvals, Automations & Desktop Integration**
+  - Inline approval cards, **Approvals Inbox** with live countdowns, local **Automations** scheduler (read-only sandboxed), **System Tray** quick actions, and macOS **`⌥Space`** global summon hotkey.
+  - Built-in **Onboarding & Help Center** (`?` button) with guide, shortcuts, and ready-to-try demo prompts.
 
 ## Showcase Agent Template
 

@@ -176,33 +176,45 @@ class _HelpDialogState extends State<_HelpDialog> {
     const items = [
       (
         icon: Icons.smart_toy_outlined,
-        title: '1. Agents, Sessions & Sub-Agent Handoffs',
+        title: '1. Agents, Collapsible Sidebar & Sub-Agent Handoffs',
         body:
-            'Pick any workspace agent in the left sidebar. Multi-agent teams show live handoff badges as sub-agents work. Use ⌘K (Ctrl+K) to jump to any agent, session, or past message.',
+            'Pick any workspace agent in the left sidebar (both Agents and Recent Chats sections can be collapsed to maximize space). Use ⌘K (Ctrl+K) to jump to any agent, session, or past message.',
       ),
       (
-        icon: Icons.folder_open_rounded,
-        title: '2. Per-Agent Local Tools, File Explorer & MCP',
+        icon: Icons.code_rounded,
+        title: '2. Coding Agent Tools, @ Mentions & Project Rules',
         body:
-            'Click "Local tools" in the top bar to allow folders, enable the opt-in Code Executor, or connect local/remote MCP servers (or import claude_desktop_config.json). Settings are saved per agent, and every tool call asks for your approval.',
+            'Switch or add a project folder right from the sidebar. Agents get surgical local tools: local_find_files, local_grep, line-range local_read_file, local_edit_file, and local_run_command (always asks before running). Type @ in chat to autocomplete project files; AGENTS.md / CLAUDE.md instructions are auto-loaded on new sessions.',
       ),
       (
-        icon: Icons.description_outlined,
-        title: '3. Document Preview, Code Editor & Live HTML Preview',
+        icon: Icons.difference_outlined,
+        title: '3. Git-Style File Diffs, Discard Changes & Changes Panel',
         body:
-            'Open PDFs, DOCX, XLSX, PPTX, Markdown, images, or code from the File Explorer or by clicking filenames in chat. Edit code with syntax highlighting, run scripts with ▶, or click Preview on HTML/SVG code blocks.',
+            'Whenever an agent or your Code Editor modifies a file, MATE Workroom highlights added (+) and removed (-) lines with one-click Keep or Discard (revert to pre-edit state). Open the Changes & Git panel in the top bar to review all session edits and your Git working tree.',
       ),
       (
-        icon: Icons.language_rounded,
-        title: '4. Embedded Browser, Drag & Drop & Screenshots',
+        icon: Icons.donut_large_rounded,
+        title: '4. Live Context Inspector & Compaction Budget',
         body:
-            'Click the globe icon or any https:// link in chat to browse inside the split panel and send URLs back to your agent. Paste images with ⌘V, drag files into chat, or capture a screen region with the Screenshot button.',
+            'Click the token ring in the top bar to inspect current context usage, cache hit %, remaining turns/tokens before compaction, turn-by-turn growth chart, and exact Setup & rules breakdown (System, Tool catalog, MCP, Skills, Memories, Client tools, AGENTS.md).',
+      ),
+      (
+        icon: Icons.auto_stories_outlined,
+        title: '5. MATE Skills Manager & Live Skill Badges',
+        body:
+            'Open Skills in the left sidebar to create, AI-generate, edit, or install skills from the MATE Catalog. New skills auto-assign to your active agent (or click Assign to link any workspace agent). When an agent loads a skill during chat, a "Used skill: …" badge appears inline.',
+      ),
+      (
+        icon: Icons.terminal_rounded,
+        title: '6. Interactive Terminal, Editable Canvas & MCP Studio',
+        body:
+            'Open the multi-tab PTY Terminal (⌘J / Ctrl+J) or Editable Canvas + Live Preview (⌘E / Ctrl+E) right beside chat. Click "Local tools" to configure allowed folders, Turbo/Ask modes, and local/remote MCP servers.',
       ),
       (
         icon: Icons.verified_user_outlined,
-        title: '5. Human-in-the-Loop Approvals & System Tray',
+        title: '7. Approvals, Rate Limits & Automated In-App Updates',
         body:
-            'Approve or reject sensitive tool calls inline in chat, in the Approvals Inbox (with live expiration countdowns), or directly from the System Tray menu. Press ⌥Space on macOS to summon or hide MATE Workroom anytime.',
+            'Approve sensitive calls inline, in the Approvals Inbox, or from the System Tray. Track your Usage, Cost & Active Rate Limits in Settings. When a new version is released, click "Update & Restart" to download, unpack, and relaunch automatically.',
       ),
     ];
 
@@ -272,7 +284,10 @@ class _HelpDialogState extends State<_HelpDialog> {
       (key: '${mod}K', desc: 'Open Command Palette (agents, sessions & messages)'),
       (key: '${mod}N', desc: 'Start a new conversation'),
       (key: '${mod}B', desc: 'Toggle left sidebar'),
-      (key: '$mod,', desc: 'Open Settings (General, Connected Apps, Usage & Cost)'),
+      (key: '${mod}J', desc: 'Toggle built-in multi-tab PTY Terminal'),
+      (key: '${mod}E', desc: 'Toggle Editable Canvas & Live Preview'),
+      (key: '@', desc: 'Autocomplete & mention project files inside chat composer'),
+      (key: '$mod,', desc: 'Open Settings (General, Connected Apps, Usage & Rate Limits)'),
       (key: '${mod}V', desc: 'Paste clipboard image or files directly into composer'),
       (key: '${mod}S', desc: 'Save edits in the right-side Code Editor'),
       (key: 'Enter', desc: 'Send message (Shift+Enter for a new line)'),
@@ -347,6 +362,12 @@ class _HelpDialogState extends State<_HelpDialog> {
         subtitle: 'Demonstrates Sub-Agent Handoff & clickable links in the Embedded Browser',
         prompt:
             'Research the latest updates on the Model Context Protocol (MCP) and include direct official links.',
+      ),
+      (
+        title: 'Inspect & surgically edit a local repo',
+        subtitle: 'Demonstrates local_find_files, local_grep, local_edit_file & Git-style Diff/Discard',
+        prompt:
+            'Find the main source files in my project folder, search for TODO comments, and suggest a clean surgical edit.',
       ),
       (
         title: 'Write & run a local Python script',

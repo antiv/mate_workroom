@@ -121,6 +121,8 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
     'get_local_time',
     AllowedFoldersService.listDirToolName,
     AllowedFoldersService.readFileToolName,
+    AllowedFoldersService.grepToolName,
+    AllowedFoldersService.findFilesToolName,
   };
 
   /// Returns true only for built-in read-only local tools that are safe to
@@ -300,6 +302,21 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
     _persistActiveAgentConfig();
   }
 
+  /// Sets [path] as the primary (first) project folder, adding it if needed
+  /// and optionally enabling local tools in one click.
+  Future<void> setPrimaryFolder(String path, {bool enableTools = true}) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    final rest = state.allowedFolders.where((f) => f != trimmed);
+    final next = [trimmed, ...rest];
+    state = state.copyWith(
+      enabled: enableTools ? true : state.enabled,
+      allowedFolders: next,
+      activeTools: _recomputeActiveTools(next),
+    );
+    _persistActiveAgentConfig();
+  }
+
   Future<void> removeAllowedFolder(String path) async {
     final next =
         state.allowedFolders.where((f) => f != path).toList(growable: false);
@@ -454,7 +471,8 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
         };
       }
     } else {
-      final isCodeExec = call.name == CodeExecutorService.runCodeToolName;
+      final isCodeExec = call.name == CodeExecutorService.runCodeToolName ||
+          call.name == CodeExecutorService.runCommandToolName;
       final approvedSet = state.sessionApprovedTools[sessionId] ?? const {};
       // Code execution ALWAYS asks — even in Turbo mode — to prevent prompt
       // injection from executing arbitrary code without an explicit click.
@@ -496,14 +514,50 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
       };
     }
 
-    if (call.name == AllowedFoldersService.listDirToolName ||
-        call.name == AllowedFoldersService.readFileToolName ||
-        call.name == AllowedFoldersService.writeFileToolName) {
+    if (AllowedFoldersService.isFolderTool(call.name)) {
       return AllowedFoldersService.executeFolderTool(
         toolName: call.name,
         args: call.args,
         allowedRoots: state.allowedFolders,
       );
+    }
+
+    if (call.name == CodeExecutorService.runCommandToolName) {
+      if (!state.codeExecutorEnabled) {
+        return {'error': 'Local code/shell executor is disabled in settings.'};
+      }
+      final command = (call.args['command'] as String?) ?? '';
+      final timeout = (call.args['timeout_seconds'] as num?)?.toInt() ?? 30;
+      final requestedDir = (call.args['working_dir'] as String?)?.trim();
+      String? workDir;
+      if (state.allowedFolders.isNotEmpty) {
+        if (requestedDir != null && requestedDir.isNotEmpty) {
+          try {
+            workDir = AllowedFoldersService.resolveAllowedPath(
+              requestedPath: requestedDir,
+              allowedRoots: state.allowedFolders,
+            );
+          } catch (_) {
+            return {
+              'error': 'working_dir "$requestedDir" is outside allowed folders.',
+            };
+          }
+        } else {
+          workDir = state.allowedFolders.first;
+        }
+      }
+      final res = await CodeExecutorService.executeCommand(
+        command: command,
+        workingDirectory: workDir,
+        timeoutSeconds: timeout,
+      );
+      ref.read(terminalProvider.notifier).recordAgentExecution(
+            language: 'shell',
+            code: command,
+            result: res,
+            workingDirectory: workDir,
+          );
+      return res.toJson();
     }
 
     if (call.name == CodeExecutorService.runCodeToolName) {
@@ -575,6 +629,7 @@ class LocalToolsNotifier extends Notifier<LocalToolsState> {
       _builtInTimeTool,
       ...AllowedFoldersService.buildFolderTools(folders),
       if (execEnabled) CodeExecutorService.buildToolDescriptor(),
+      if (execEnabled) CodeExecutorService.buildRunCommandToolDescriptor(),
       for (final tool in _mcpManager.allTools)
         if (tool.mcpServerId != null && mcpFilter.contains(tool.mcpServerId))
           tool,

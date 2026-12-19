@@ -27,13 +27,16 @@ import '../local_tools/file_explorer_panel.dart';
 import '../local_tools/local_tools_dialog.dart';
 import '../local_tools/local_tools_models.dart';
 import '../local_tools/local_tools_provider.dart';
+import '../local_tools/project_rules_service.dart';
 import '../local_tools/tool_approval_dialog.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
 import '../settings/settings_dialog.dart';
+import '../skills/skills_view.dart';
 import '../terminal/terminal_panel.dart';
 import '../terminal/terminal_provider.dart';
 import 'artifacts_gallery_panel.dart';
+import 'changes_panel.dart';
 import 'chat_providers.dart';
 import 'code_block_builder.dart';
 import 'command_palette_dialog.dart';
@@ -41,6 +44,7 @@ import 'context_inspector_models.dart';
 import 'context_inspector_panel.dart';
 import 'document_preview_panel.dart';
 import 'embedded_browser_panel.dart';
+import 'file_diff_utils.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -59,12 +63,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _sidebarOpen = true;
   bool _showingInbox = false;
   bool _showingAutomations = false;
+  bool _showingSkills = false;
   bool _showingFileExplorer = false;
   bool _showingArtifactsGallery = false;
   bool _showingBrowser = false;
   bool _showingTerminal = false;
   bool _showingCanvas = false;
   bool _showingContextInspector = false;
+  bool _showingChanges = false;
+  String _cachedProjectKey = '';
+  ProjectRulesFile? _cachedProjectRules;
+  List<String> _indexedProjectFiles = const [];
+  List<String> _mentionMatches = const [];
+  int _mentionStartOffset = -1;
+  int _mentionSelectedIndex = 0;
   CanvasDocument _canvasDocument = CanvasDocument.defaultStarter();
   String _browserUrl = '';
   bool _previewOpenedFromExplorer = false;
@@ -77,7 +89,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    FileDiffStore.instance.addListener(_onDiffStoreChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOnboarding());
+  }
+
+  void _onDiffStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _maybeShowOnboarding() async {
@@ -99,6 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     setState(() {
       _showingInbox = false;
       _showingAutomations = false;
+      _showingSkills = false;
     });
     if (ref.read(chatProvider).selectedAgent != null) {
       _send(prompt);
@@ -110,6 +128,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   void dispose() {
+    FileDiffStore.instance.removeListener(_onDiffStoreChanged);
     _inputController.dispose();
     _scrollController.dispose();
     _inputFocusNode.dispose();
@@ -216,6 +235,82 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  void _refreshProjectCacheIfNeeded(List<String> allowedFolders) {
+    final key = allowedFolders.join('|');
+    if (key == _cachedProjectKey) return;
+    _cachedProjectKey = key;
+    if (allowedFolders.isEmpty) {
+      _cachedProjectRules = null;
+      _indexedProjectFiles = const [];
+      _mentionMatches = const [];
+      return;
+    }
+    _cachedProjectRules = ProjectRulesService.discoverSync(allowedFolders);
+    _indexedProjectFiles = ProjectRulesService.indexFilesSync(allowedFolders);
+  }
+
+  void _updateMentionSuggestions(String text) {
+    if (_indexedProjectFiles.isEmpty) {
+      if (_mentionMatches.isNotEmpty) {
+        setState(() {
+          _mentionMatches = const [];
+          _mentionStartOffset = -1;
+        });
+      }
+      return;
+    }
+    final sel = _inputController.selection;
+    final cursor = sel.isValid ? sel.baseOffset : text.length;
+    final beforeCursor =
+        cursor >= 0 && cursor <= text.length ? text.substring(0, cursor) : text;
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(beforeCursor);
+    if (match == null) {
+      if (_mentionMatches.isNotEmpty) {
+        setState(() {
+          _mentionMatches = const [];
+          _mentionStartOffset = -1;
+        });
+      }
+      return;
+    }
+    final query = (match.group(1) ?? '').toLowerCase();
+    final atOffset = beforeCursor.lastIndexOf('@');
+    final hits = _indexedProjectFiles.where((path) {
+      if (query.isEmpty) return true;
+      final lower = path.toLowerCase();
+      return p.basename(lower).contains(query) || lower.contains(query);
+    }).take(6).toList(growable: false);
+
+    setState(() {
+      _mentionMatches = hits;
+      _mentionStartOffset = atOffset;
+      _mentionSelectedIndex = 0;
+    });
+  }
+
+  void _insertMention(String filePath) {
+    final text = _inputController.text;
+    final sel = _inputController.selection;
+    final cursor = sel.isValid ? sel.baseOffset : text.length;
+    final start =
+        (_mentionStartOffset >= 0 && _mentionStartOffset <= cursor)
+            ? _mentionStartOffset
+            : cursor;
+    final inserted = '$filePath ';
+    final next = text.replaceRange(start, cursor, inserted);
+    _inputController.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + inserted.length),
+    );
+    ref.read(chatProvider.notifier).setDraft(next);
+    setState(() {
+      _mentionMatches = const [];
+      _mentionStartOffset = -1;
+      _mentionSelectedIndex = 0;
+    });
+    _inputFocusNode.requestFocus();
+  }
+
   void _toggleTerminal() {
     if (!TerminalPanel.isSupported) return;
     setState(() {
@@ -226,6 +321,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _showingArtifactsGallery = false;
         _showingCanvas = false;
         _showingContextInspector = false;
+        _showingChanges = false;
         _showingInbox = false;
         _showingAutomations = false;
         ref.read(chatProvider.notifier).closePreview();
@@ -242,6 +338,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _showingArtifactsGallery = false;
         _showingTerminal = false;
         _showingContextInspector = false;
+        _showingChanges = false;
         _showingInbox = false;
         _showingAutomations = false;
         if (_rightPanelWidth < 500) {
@@ -272,6 +369,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _showingArtifactsGallery = false;
       _showingTerminal = false;
       _showingContextInspector = false;
+      _showingChanges = false;
       _showingInbox = false;
       _showingAutomations = false;
       if (_rightPanelWidth < 500) {
@@ -291,6 +389,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _showingArtifactsGallery = false;
       _showingCanvas = false;
       _showingContextInspector = false;
+      _showingChanges = false;
       _showingInbox = false;
       _showingAutomations = false;
       ref.read(chatProvider.notifier).closePreview();
@@ -448,8 +547,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         chat: chat,
         showingInbox: _showingInbox,
         showingAutomations: _showingAutomations,
+        showingSkills: _showingSkills,
         pendingApprovalsCount: approvals.pendingCount,
         activeAutomationsCount: automations.enabledCount,
+        allowedFolders: localTools.allowedFolders,
+        onPickProjectFolder: () async {
+          final uri = await FilePicker.pickDirectory(
+            dialogTitle: 'Select project folder',
+          );
+          if (uri != null) {
+            final path = uri.isScheme('file') ? uri.toFilePath() : uri.path;
+            if (path.trim().isNotEmpty) {
+              await ref.read(localToolsProvider.notifier).setPrimaryFolder(path);
+            }
+          }
+        },
+        onSelectPrimaryFolder: (folder) {
+          ref.read(localToolsProvider.notifier).setPrimaryFolder(folder);
+        },
         unreadSessionIds: notifications.unreadSessionIds,
         onCollapse: inDrawer
             ? closeDrawerIfNeeded
@@ -458,6 +573,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           setState(() {
             _showingInbox = true;
             _showingAutomations = false;
+            _showingSkills = false;
           });
           ref.read(approvalsProvider.notifier).refresh();
           closeDrawerIfNeeded();
@@ -466,6 +582,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           setState(() {
             _showingAutomations = true;
             _showingInbox = false;
+            _showingSkills = false;
+          });
+          closeDrawerIfNeeded();
+        },
+        onOpenSkills: () {
+          setState(() {
+            _showingSkills = true;
+            _showingInbox = false;
+            _showingAutomations = false;
           });
           closeDrawerIfNeeded();
         },
@@ -478,6 +603,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           setState(() {
             _showingInbox = false;
             _showingAutomations = false;
+            _showingSkills = false;
           });
           chatNotifier.selectAgent(agent);
           closeDrawerIfNeeded();
@@ -486,6 +612,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           setState(() {
             _showingInbox = false;
             _showingAutomations = false;
+            _showingSkills = false;
           });
           chatNotifier.createNewSession();
           closeDrawerIfNeeded();
@@ -494,6 +621,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           setState(() {
             _showingInbox = false;
             _showingAutomations = false;
+            _showingSkills = false;
           });
           chatNotifier.openSession(id);
           closeDrawerIfNeeded();
@@ -503,11 +631,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     final isMac = Platform.isMacOS;
+    _refreshProjectCacheIfNeeded(localTools.allowedFolders);
     final contextSnapshot = ContextInspectorAnalyzer.analyze(
       events: chat.sessionEvents,
       clientTools: localTools.activeDeclarations,
       modelName: chat.detectedModelName,
       serverContext: chat.agentContext,
+      projectRulesTokens: _cachedProjectRules?.estimatedTokens ?? 0,
     );
     return CallbackShortcuts(
       bindings: {
@@ -564,6 +694,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             Expanded(
               child: _showingInbox
                   ? const ApprovalsInboxView()
+                  : _showingSkills
+                      ? SkillsView(
+                          onClose: () {
+                            setState(() {
+                              _showingSkills = false;
+                            });
+                          },
+                        )
                   : _showingAutomations
                       ? AutomationsView(
                           onOpenSession: (agentName, sessionId) async {
@@ -730,6 +868,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                             _showingArtifactsGallery = false;
                                             _showingTerminal = false;
                                             _showingCanvas = false;
+                                            _showingChanges = false;
                                             chatNotifier.closePreview();
                                           }
                                         });
@@ -765,6 +904,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                             _showingTerminal = false;
                                             _showingCanvas = false;
                                             _showingContextInspector = false;
+                                            _showingChanges = false;
                                             chatNotifier.closePreview();
                                           }
                                         });
@@ -800,6 +940,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                             _showingTerminal = false;
                                             _showingCanvas = false;
                                             _showingContextInspector = false;
+                                            _showingChanges = false;
+                                            chatNotifier.closePreview();
+                                          }
+                                        });
+                                      },
+                                    ),
+                                  if (!isCompact &&
+                                      (localTools.allowedFolders.isNotEmpty ||
+                                          FileDiffStore.instance.count > 0))
+                                    IconButton(
+                                      tooltip:
+                                          'Changes & Git (${FileDiffStore.instance.count})',
+                                      constraints: const BoxConstraints.tightFor(
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: FileDiffStore.instance.count > 0
+                                          ? Badge(
+                                              label: Text(
+                                                '${FileDiffStore.instance.count}',
+                                              ),
+                                              child: Icon(
+                                                Icons.difference_outlined,
+                                                size: 18,
+                                                color: _showingChanges
+                                                    ? mate.accent
+                                                    : mate.textSecondary,
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.difference_outlined,
+                                              size: 18,
+                                              color: _showingChanges
+                                                  ? mate.accent
+                                                  : mate.textSecondary,
+                                            ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showingChanges = !_showingChanges;
+                                          if (_showingChanges) {
+                                            _showingBrowser = false;
+                                            _showingFileExplorer = false;
+                                            _showingArtifactsGallery = false;
+                                            _showingTerminal = false;
+                                            _showingCanvas = false;
+                                            _showingContextInspector = false;
                                             chatNotifier.closePreview();
                                           }
                                         });
@@ -831,6 +1018,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                             _showingTerminal = false;
                                             _showingCanvas = false;
                                             _showingContextInspector = false;
+                                            _showingChanges = false;
                                             chatNotifier.closePreview();
                                           }
                                         });
@@ -1352,6 +1540,75 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (_mentionMatches.isNotEmpty) ...[
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                decoration: BoxDecoration(
+                                  color: mate.bgSurface2,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: mate.borderStrong),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (var i = 0;
+                                        i < _mentionMatches.length;
+                                        i++)
+                                      InkWell(
+                                        onTap: () =>
+                                            _insertMention(_mentionMatches[i]),
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          color: i == _mentionSelectedIndex
+                                              ? mate.accentSoft
+                                              : Colors.transparent,
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.description_outlined,
+                                                size: 14,
+                                                color:
+                                                    i == _mentionSelectedIndex
+                                                        ? mate.accent
+                                                        : mate.textSecondary,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                p.basename(_mentionMatches[i]),
+                                                style: theme
+                                                    .textTheme.labelMedium
+                                                    ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  color: mate.textPrimary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  p.dirname(_mentionMatches[i]),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme.labelSmall
+                                                      ?.copyWith(
+                                                    fontSize: 10.5,
+                                                    color: mate.textTertiary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             if (chat.pendingAttachments.isNotEmpty) ...[
                               Align(
                                 alignment: Alignment.centerLeft,
@@ -1395,7 +1652,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             CallbackShortcuts(
                               bindings: {
                                 const SingleActivator(LogicalKeyboardKey.enter):
-                                    _send,
+                                    () {
+                                  if (_mentionMatches.isNotEmpty) {
+                                    _insertMention(
+                                      _mentionMatches[_mentionSelectedIndex],
+                                    );
+                                  } else {
+                                    _send();
+                                  }
+                                },
+                                const SingleActivator(LogicalKeyboardKey.tab):
+                                    () {
+                                  if (_mentionMatches.isNotEmpty) {
+                                    _insertMention(
+                                      _mentionMatches[_mentionSelectedIndex],
+                                    );
+                                  }
+                                },
+                                const SingleActivator(
+                                    LogicalKeyboardKey.arrowDown): () {
+                                  if (_mentionMatches.isNotEmpty) {
+                                    setState(() {
+                                      _mentionSelectedIndex =
+                                          (_mentionSelectedIndex + 1) %
+                                              _mentionMatches.length;
+                                    });
+                                  }
+                                },
+                                const SingleActivator(
+                                    LogicalKeyboardKey.arrowUp): () {
+                                  if (_mentionMatches.isNotEmpty) {
+                                    setState(() {
+                                      _mentionSelectedIndex =
+                                          (_mentionSelectedIndex -
+                                                  1 +
+                                                  _mentionMatches.length) %
+                                              _mentionMatches.length;
+                                    });
+                                  }
+                                },
+                                const SingleActivator(
+                                    LogicalKeyboardKey.escape): () {
+                                  if (_mentionMatches.isNotEmpty) {
+                                    setState(() {
+                                      _mentionMatches = const [];
+                                      _mentionStartOffset = -1;
+                                    });
+                                  }
+                                },
                                 SingleActivator(
                                   LogicalKeyboardKey.keyV,
                                   meta: isMac,
@@ -1407,7 +1711,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 focusNode: _inputFocusNode,
                                 enabled: chat.selectedAgent != null &&
                                     !chat.isStreaming,
-                                onChanged: chatNotifier.setDraft,
+                                onChanged: (val) {
+                                  chatNotifier.setDraft(val);
+                                  _updateMentionSuggestions(val);
+                                },
                                 minLines: 1,
                                 maxLines: 6,
                                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -1532,6 +1839,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               chat.activePreview != null) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
@@ -1566,6 +1874,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingFileExplorer &&
               PlatformCapabilities.supportsLocalTools) ...[
             _ResizeHandle(
@@ -1605,6 +1914,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingBrowser) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
@@ -1630,6 +1940,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingArtifactsGallery) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
@@ -1651,6 +1962,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingTerminal &&
               TerminalPanel.isSupported) ...[
             _ResizeHandle(
@@ -1675,6 +1987,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingCanvas) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
@@ -1699,6 +2012,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ] else if (!isCompact &&
               !_showingInbox &&
               !_showingAutomations &&
+              !_showingSkills &&
               _showingContextInspector) ...[
             _ResizeHandle(
               onDragDelta: (dx) {
@@ -1718,6 +2032,44 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ),
               snapshot: contextSnapshot,
               onClose: () => setState(() => _showingContextInspector = false),
+            ),
+          ] else if (!isCompact &&
+              !_showingInbox &&
+              !_showingAutomations &&
+              !_showingSkills &&
+              _showingChanges) ...[
+            _ResizeHandle(
+              onDragDelta: (dx) {
+                setState(() {
+                  _rightPanelWidth =
+                      (_rightPanelWidth - dx).clamp(320.0, 760.0);
+                });
+              },
+            ),
+            ChangesPanel(
+              width: _rightPanelWidth.clamp(
+                300.0,
+                (MediaQuery.sizeOf(context).width -
+                        (_sidebarOpen ? _sidebarWidth : 0) -
+                        320.0)
+                    .clamp(300.0, 760.0),
+              ),
+              allowedFolders: localTools.allowedFolders,
+              onOpenFileDiff: (filePath, {bool showDiff = true}) {
+                setState(() {
+                  _showingChanges = false;
+                  _previewOpenedFromExplorer = false;
+                });
+                chatNotifier.openPreview(
+                  DocumentPreviewRequest(
+                    title: p.basename(filePath),
+                    filePath: filePath,
+                    initialShowDiff: showDiff,
+                    revision: DateTime.now().microsecondsSinceEpoch,
+                  ),
+                );
+              },
+              onClose: () => setState(() => _showingChanges = false),
             ),
           ],
                   ],
@@ -1774,12 +2126,17 @@ class _Sidebar extends StatefulWidget {
     required this.chat,
     required this.showingInbox,
     required this.showingAutomations,
+    required this.showingSkills,
     required this.pendingApprovalsCount,
     required this.activeAutomationsCount,
+    required this.allowedFolders,
+    required this.onPickProjectFolder,
+    required this.onSelectPrimaryFolder,
     required this.unreadSessionIds,
     required this.onCollapse,
     required this.onOpenInbox,
     required this.onOpenAutomations,
+    required this.onOpenSkills,
     required this.onOpenSettings,
     required this.onRefresh,
     required this.onSelectAgent,
@@ -1793,12 +2150,17 @@ class _Sidebar extends StatefulWidget {
   final ChatState chat;
   final bool showingInbox;
   final bool showingAutomations;
+  final bool showingSkills;
   final int pendingApprovalsCount;
   final int activeAutomationsCount;
+  final List<String> allowedFolders;
+  final VoidCallback onPickProjectFolder;
+  final ValueChanged<String> onSelectPrimaryFolder;
   final Set<String> unreadSessionIds;
   final VoidCallback onCollapse;
   final VoidCallback onOpenInbox;
   final VoidCallback onOpenAutomations;
+  final VoidCallback onOpenSkills;
   final VoidCallback onOpenSettings;
   final VoidCallback onRefresh;
   final ValueChanged<AgentInfo> onSelectAgent;
@@ -1817,6 +2179,8 @@ class _SidebarState extends State<_Sidebar> {
   final _agentsScrollController = ScrollController();
   String _query = '';
   String? _lastScrolledAgent;
+  bool _agentsExpanded = true;
+  bool _sessionsExpanded = true;
 
   @override
   void initState() {
@@ -2015,254 +2379,428 @@ class _SidebarState extends State<_Sidebar> {
                             )
                           : null,
                     ),
+                    _SidebarItem(
+                      icon: Icons.auto_stories_outlined,
+                      label: 'Skills',
+                      selected: widget.showingSkills,
+                      onTap: widget.onOpenSkills,
+                    ),
+                    if (PlatformCapabilities.supportsLocalTools)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: mate.bgSurface2,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: mate.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.folder_special_outlined,
+                                size: 14,
+                                color: widget.allowedFolders.isNotEmpty
+                                    ? mate.accent
+                                    : mate.textTertiary,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: widget.allowedFolders.length > 1
+                                    ? PopupMenuButton<String>(
+                                        tooltip: 'Switch active project folder',
+                                        padding: EdgeInsets.zero,
+                                        onSelected:
+                                            widget.onSelectPrimaryFolder,
+                                        itemBuilder: (ctx) => [
+                                          for (final f in widget.allowedFolders)
+                                            PopupMenuItem(
+                                              value: f,
+                                              child: Text(
+                                                p.basename(f),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                        ],
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                p.basename(
+                                                  widget.allowedFolders.first,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme.labelSmall
+                                                    ?.copyWith(
+                                                  color: mate.textPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            Icon(
+                                              Icons.unfold_more_rounded,
+                                              size: 14,
+                                              color: mate.textTertiary,
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : InkWell(
+                                        onTap: widget.onPickProjectFolder,
+                                        child: Text(
+                                          widget.allowedFolders.isNotEmpty
+                                              ? p.basename(
+                                                  widget.allowedFolders.first,
+                                                )
+                                              : 'Open project folder…',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: widget
+                                                    .allowedFolders.isNotEmpty
+                                                ? mate.textPrimary
+                                                : mate.textTertiary,
+                                            fontWeight: widget
+                                                    .allowedFolders.isNotEmpty
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                              IconButton(
+                                tooltip: 'Add / switch project folder',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 22,
+                                  height: 22,
+                                ),
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.add_rounded,
+                                  size: 14,
+                                  color: mate.textSecondary,
+                                ),
+                                onPressed: widget.onPickProjectFolder,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
 
-              // Agents section
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 12, 6),
-                child: Row(
-                  children: [
-                    Text(
-                      'AGENTS',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        letterSpacing: 0.8,
-                        fontWeight: FontWeight.w700,
+              // Agents section (collapsible, dynamically sized)
+              InkWell(
+                onTap: () => setState(() => _agentsExpanded = !_agentsExpanded),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _agentsExpanded
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 16,
+                        color: mate.textTertiary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'AGENTS',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                          color: mate.textTertiary,
+                        ),
+                      ),
+                      if (!_agentsExpanded && chat.selectedAgent != null) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            chat.selectedAgent!.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: mate.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
+                      if (chat.agents.isNotEmpty)
+                        Text(
+                          trimmedQuery.isEmpty
+                              ? '${chat.agents.length}'
+                              : '${visibleAgents.length}/${chat.agents.length}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mate.textTertiary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_agentsExpanded) ...[
+                if (chat.agents.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: SizedBox(
+                      height: 34,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (v) => setState(() => _query = v),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: mate.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Filter agents...',
+                          hintStyle: theme.textTheme.bodySmall?.copyWith(
+                            color: mate.textTertiary,
+                          ),
+                          filled: true,
+                          fillColor: mate.bgSurface2,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 15,
+                            color: mate.textTertiary,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear filter',
+                                  padding: EdgeInsets.zero,
+                                  iconSize: 14,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    color: mate.textTertiary,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                            borderSide: BorderSide(color: mate.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                            borderSide: BorderSide(color: mate.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                            borderSide: BorderSide(color: mate.accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (chat.isLoadingPalette)
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (chat.agents.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      'No runnable agents available.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: mate.textSecondary,
+                      ),
+                    ),
+                  )
+                else if (visibleAgents.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      'No agents match "$_query".',
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: mate.textTertiary,
                       ),
                     ),
-                    const Spacer(),
-                    if (chat.agents.isNotEmpty)
-                      Text(
-                        trimmedQuery.isEmpty
-                            ? '${chat.agents.length}'
-                            : '${visibleAgents.length}/${chat.agents.length}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: mate.textTertiary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (chat.agents.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  child: SizedBox(
-                    height: 34,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _query = v),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: mate.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Filter agents...',
-                        hintStyle: theme.textTheme.bodySmall?.copyWith(
-                          color: mate.textTertiary,
-                        ),
-                        filled: true,
-                        fillColor: mate.bgSurface2,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 15,
-                          color: mate.textTertiary,
-                        ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Clear filter',
-                                padding: EdgeInsets.zero,
-                                iconSize: 14,
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  color: mate.textTertiary,
-                                ),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
-                              ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(9),
-                          borderSide: BorderSide(color: mate.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(9),
-                          borderSide: BorderSide(color: mate.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(9),
-                          borderSide: BorderSide(color: mate.accent),
-                        ),
-                      ),
+                  )
+                else
+                  Flexible(
+                    flex: _sessionsExpanded ? 4 : 1,
+                    fit: _sessionsExpanded ? FlexFit.loose : FlexFit.tight,
+                    child: ListView.builder(
+                      controller: _agentsScrollController,
+                      itemExtent: _agentItemExtent,
+                      shrinkWrap: _sessionsExpanded,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      itemCount: visibleAgents.length,
+                      itemBuilder: (context, index) {
+                        final agent = visibleAgents[index];
+                        final selected = chat.selectedAgent?.name == agent.name;
+                        return _SidebarItem(
+                          icon: Icons.auto_awesome,
+                          label: agent.name,
+                          subtitle: agent.description,
+                          selected: selected,
+                          onTap: () => widget.onSelectAgent(agent),
+                        );
+                      },
                     ),
                   ),
-                ),
-              if (chat.isLoadingPalette)
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                )
-              else if (chat.agents.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    'No runnable agents available.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: mate.textSecondary,
-                    ),
-                  ),
-                )
-              else if (visibleAgents.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    'No agents match "$_query".',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: mate.textTertiary,
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: ListView.builder(
-                    controller: _agentsScrollController,
-                    itemExtent: _agentItemExtent,
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: visibleAgents.length,
-                    itemBuilder: (context, index) {
-                      final agent = visibleAgents[index];
-                      final selected = chat.selectedAgent?.name == agent.name;
-                      return _SidebarItem(
-                        icon: Icons.auto_awesome,
-                        label: agent.name,
-                        subtitle: agent.description,
-                        selected: selected,
-                        onTap: () => widget.onSelectAgent(agent),
-                      );
-                    },
-                  ),
-                ),
+              ],
 
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 8,
+                  vertical: 6,
                 ),
                 child: Divider(height: 1, color: mate.border),
               ),
 
-              // Sessions section
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 12, 6),
-                child: Text(
-                  'RECENT CHATS',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    letterSpacing: 0.8,
-                    fontWeight: FontWeight.w700,
-                    color: mate.textTertiary,
+              // Sessions section (collapsible, dynamically sized)
+              InkWell(
+                onTap: () =>
+                    setState(() => _sessionsExpanded = !_sessionsExpanded),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _sessionsExpanded
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 16,
+                        color: mate.textTertiary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'RECENT CHATS',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                          color: mate.textTertiary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (chat.sessions.isNotEmpty)
+                        Text(
+                          '${chat.sessions.length}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mate.textTertiary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              Expanded(
-                child: chat.isLoadingSessions
-                    ? const Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : chat.sessions.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            child: Text(
-                              'No sessions yet.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: mate.textTertiary,
-                              ),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            itemCount: chat.sessions.length,
-                            itemBuilder: (context, index) {
-                              final session = chat.sessions[index];
-                              final selected =
-                                  chat.selectedSession?.id == session.id;
-                              final isUnread =
-                                  widget.unreadSessionIds.contains(session.id);
-                              return _SidebarItem(
-                                icon: Icons.chat_bubble_outline_rounded,
-                                label: session.title,
-                                selected: selected,
-                                onTap: () => widget.onOpenSession(session.id),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (isUnread)
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        margin: const EdgeInsets.only(right: 6),
-                                        decoration: BoxDecoration(
-                                          color: mate.accent,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                    IconButton(
-                                      tooltip: 'Delete session',
-                                      iconSize: 15,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                        width: 26,
-                                        height: 26,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      icon: Icon(
-                                        Icons.delete_outline,
-                                        color: mate.textTertiary,
-                                      ),
-                                      onPressed: () =>
-                                          widget.onDeleteSession(session.id),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
+              if (_sessionsExpanded)
+                Expanded(
+                  flex: _agentsExpanded ? 5 : 1,
+                  child: chat.isLoadingSessions
+                      ? const Center(
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
-              ),
+                        )
+                      : chat.sessions.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                'No sessions yet.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: mate.textTertiary,
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              itemCount: chat.sessions.length,
+                              itemBuilder: (context, index) {
+                                final session = chat.sessions[index];
+                                final selected =
+                                    chat.selectedSession?.id == session.id;
+                                final isUnread = widget.unreadSessionIds
+                                    .contains(session.id);
+                                return _SidebarItem(
+                                  icon: Icons.chat_bubble_outline_rounded,
+                                  label: session.title,
+                                  selected: selected,
+                                  onTap: () => widget.onOpenSession(session.id),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (isUnread)
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          margin:
+                                              const EdgeInsets.only(right: 6),
+                                          decoration: BoxDecoration(
+                                            color: mate.accent,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Delete session',
+                                        iconSize: 15,
+                                        constraints:
+                                            const BoxConstraints.tightFor(
+                                          width: 26,
+                                          height: 26,
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        icon: Icon(
+                                          Icons.delete_outline,
+                                          color: mate.textTertiary,
+                                        ),
+                                        onPressed: () =>
+                                            widget.onDeleteSession(session.id),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                )
+              else if (!_agentsExpanded ||
+                  chat.isLoadingPalette ||
+                  chat.agents.isEmpty ||
+                  visibleAgents.isEmpty)
+                const Spacer(),
 
               // Compact Footer: User + Settings button
               Divider(height: 1, color: mate.border),
@@ -2645,8 +3183,44 @@ class _MessageRow extends StatelessWidget {
 
     if (message.isToolEvent) {
       final filePath = message.localFilePath;
+      final lower = message.text.toLowerCase();
+      final isError = lower.contains('blocked/error') || lower.contains('error →');
+      final isEdit = lower.startsWith('edited ') ||
+          lower.startsWith('modified ') ||
+          lower.startsWith('created ');
+      final isSearch =
+          lower.startsWith('searched ') || lower.startsWith('found ');
+      final isShell = lower.startsWith('ran ');
+      final isSkill = lower.startsWith('used skill:') ||
+          lower.startsWith('loaded agent skill') ||
+          lower.startsWith('read skill resource') ||
+          lower.startsWith('ran skill script');
+      final IconData toolIcon;
+      final Color iconColor;
+      if (isError) {
+        toolIcon = Icons.error_outline_rounded;
+        iconColor = mate.danger;
+      } else if (isSkill) {
+        toolIcon = Icons.auto_stories_outlined;
+        iconColor = const Color(0xFF2DD4BF);
+      } else if (isEdit) {
+        toolIcon = Icons.difference_outlined;
+        iconColor = mate.accent2;
+      } else if (isSearch) {
+        toolIcon = Icons.manage_search_rounded;
+        iconColor = mate.accent;
+      } else if (isShell) {
+        toolIcon = Icons.terminal_rounded;
+        iconColor = lower.contains('(exit 0)') ? mate.accent2 : mate.danger;
+      } else if (filePath != null) {
+        toolIcon = Icons.description_outlined;
+        iconColor = mate.accent;
+      } else {
+        toolIcon = Icons.build_outlined;
+        iconColor = mate.accent;
+      }
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 5),
         child: Align(
           alignment: Alignment.centerLeft,
           child: Material(
@@ -2657,33 +3231,37 @@ class _MessageRow extends StatelessWidget {
               onTap: filePath != null ? () => onLocalFileTap(filePath) : null,
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: filePath != null ? mate.accent.withValues(alpha: 0.45) : mate.border,
+                    color: isError
+                        ? mate.danger.withValues(alpha: 0.45)
+                        : filePath != null
+                            ? iconColor.withValues(alpha: 0.45)
+                            : mate.border,
                   ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      filePath != null
-                          ? Icons.description_outlined
-                          : Icons.build_outlined,
-                      size: 14,
-                      color: mate.accent,
-                    ),
+                    Icon(toolIcon, size: 14, color: iconColor),
                     const SizedBox(width: 7),
                     Flexible(
                       child: Text(
                         message.text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: filePath != null
-                              ? mate.textPrimary
-                              : mate.textSecondary,
-                          fontFamily: filePath != null ? null : 'Menlo',
-                          fontWeight: filePath != null
+                          color: isError
+                              ? mate.danger
+                              : (filePath != null || isSearch || isShell)
+                                  ? mate.textPrimary
+                                  : mate.textSecondary,
+                          fontFamily: (filePath != null || isEdit || isSearch)
+                              ? null
+                              : 'Menlo',
+                          fontWeight: (filePath != null || isEdit || isShell)
                               ? FontWeight.w600
                               : FontWeight.normal,
                           fontSize: 12,
@@ -2693,9 +3271,11 @@ class _MessageRow extends StatelessWidget {
                     if (filePath != null) ...[
                       const SizedBox(width: 8),
                       Icon(
-                        Icons.visibility_outlined,
+                        isEdit
+                            ? Icons.difference_outlined
+                            : Icons.visibility_outlined,
                         size: 14,
-                        color: mate.accent,
+                        color: iconColor,
                       ),
                     ],
                   ],

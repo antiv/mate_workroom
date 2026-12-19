@@ -359,6 +359,178 @@ class MateApiClient {
     await _sendRaw('DELETE', '/dashboard/api/apps/$appId');
   }
 
+  /// `GET /dashboard/api/skills` — lists the workspace's skills (admin/owner).
+  Future<List<WorkspaceSkillSummary>> listSkills() async {
+    final json = await _sendJson('GET', '/dashboard/api/skills')
+        as Map<String, dynamic>;
+    final raw = json['skills'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(WorkspaceSkillSummary.fromJson)
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// `GET /dashboard/api/skills/catalog` — lists MATE's built-in skill catalog.
+  Future<List<SkillCatalogItem>> getSkillCatalog() async {
+    final json = await _sendJson('GET', '/dashboard/api/skills/catalog')
+        as Map<String, dynamic>;
+    final raw = json['skills'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(SkillCatalogItem.fromJson)
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// `GET /dashboard/api/skills/{id}` — loads a skill's full `SKILL.md` and files.
+  Future<WorkspaceSkillDetail> getSkill(int skillId) async {
+    final json = await _sendJson('GET', '/dashboard/api/skills/$skillId')
+        as Map<String, dynamic>;
+    final raw = json['skill'] as Map<String, dynamic>? ?? json;
+    return WorkspaceSkillDetail.fromJson(raw);
+  }
+
+  /// `POST /dashboard/api/skills` — creates a new skill in the workspace.
+  Future<WorkspaceSkillDetail> createSkill({
+    required String skillMd,
+    Map<String, String> files = const {},
+  }) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/skills',
+      body: {
+        'skill_md': skillMd,
+        'files': files,
+      },
+    ) as Map<String, dynamic>;
+    final raw = json['skill'] as Map<String, dynamic>? ?? json;
+    return WorkspaceSkillDetail.fromJson(raw);
+  }
+
+  /// `PUT /dashboard/api/skills/{id}` — updates a skill and reloads agents using it.
+  Future<WorkspaceSkillDetail> updateSkill(
+    int skillId, {
+    required String skillMd,
+    Map<String, String> files = const {},
+  }) async {
+    final json = await _sendJson(
+      'PUT',
+      '/dashboard/api/skills/$skillId',
+      body: {
+        'skill_md': skillMd,
+        'files': files,
+      },
+    ) as Map<String, dynamic>;
+    final raw = json['skill'] as Map<String, dynamic>? ?? json;
+    return WorkspaceSkillDetail.fromJson(raw);
+  }
+
+  /// `DELETE /dashboard/api/skills/{id}` — deletes a skill (409 if in use).
+  Future<void> deleteSkill(int skillId) async {
+    await _sendRaw('DELETE', '/dashboard/api/skills/$skillId');
+  }
+
+  /// `POST /dashboard/api/skills/generate` — drafts a skill using the server's model.
+  Future<GeneratedSkillDraft> generateSkill(String request) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/skills/generate',
+      body: {'request': request},
+    ) as Map<String, dynamic>;
+    return GeneratedSkillDraft.fromJson(json);
+  }
+
+  /// `GET /dashboard/api/agents` — lists workspace agent configs (admin/owner).
+  Future<List<DashboardAgentConfig>> listAgentConfigs() async {
+    final json = await _sendJson('GET', '/dashboard/api/agents')
+        as Map<String, dynamic>;
+    final raw = json['configs'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(DashboardAgentConfig.fromJson)
+          .where((a) => a.id > 0 && a.name.isNotEmpty)
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// Updates an agent's `tool_config.skills` via `PUT /dashboard/api/agents/{id}`
+  /// (`application/x-www-form-urlencoded`), preserving all other fields verbatim.
+  Future<void> setAgentSkills(
+    DashboardAgentConfig agent,
+    List<String> skills,
+  ) async {
+    final raw = agent.raw;
+    Map<String, dynamic> toolMap = <String, dynamic>{};
+    final rawToolCfg = raw['tool_config'];
+    if (rawToolCfg is Map<String, dynamic>) {
+      toolMap = Map<String, dynamic>.from(rawToolCfg);
+    } else if (rawToolCfg is String && rawToolCfg.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawToolCfg);
+        if (decoded is Map<String, dynamic>) {
+          toolMap = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+    if (skills.isEmpty) {
+      toolMap.remove('skills');
+    } else {
+      toolMap['skills'] = skills;
+    }
+
+    String jsonStrField(dynamic v) {
+      if (v == null) return '';
+      if (v is String) return v;
+      return jsonEncode(v);
+    }
+
+    String strField(dynamic v) => v == null ? '' : v.toString();
+
+    final fields = <String, String>{
+      'name': strField(raw['name'] ?? agent.name),
+      'type': strField(raw['type'] ?? agent.type),
+      'project_id': strField(raw['project_id']),
+      if (raw['model_name'] != null) 'model_name': strField(raw['model_name']),
+      if (raw['model_base_url'] != null)
+        'model_base_url': strField(raw['model_base_url']),
+      if (raw['model_api_key'] != null)
+        'model_api_key': strField(raw['model_api_key']),
+      if (raw['fallback_model'] != null)
+        'fallback_model': strField(raw['fallback_model']),
+      if (raw['ai_disclosure'] != null)
+        'ai_disclosure': strField(raw['ai_disclosure']),
+      if (raw['ai_disclosure_waiver'] != null)
+        'ai_disclosure_waiver': strField(raw['ai_disclosure_waiver']),
+      'description': strField(raw['description'] ?? agent.description),
+      'instruction': strField(raw['instruction']),
+      'parent_agents': jsonStrField(raw['parent_agents'] ?? const []),
+      if (raw['allowed_for_roles'] != null)
+        'allowed_for_roles': jsonStrField(raw['allowed_for_roles']),
+      'tool_config': toolMap.isEmpty ? '' : jsonEncode(toolMap),
+      'mcp_servers_config': jsonStrField(raw['mcp_servers_config']),
+      'planner_config': jsonStrField(raw['planner_config']),
+      'generate_content_config': jsonStrField(raw['generate_content_config']),
+      'input_schema': jsonStrField(raw['input_schema']),
+      'output_schema': jsonStrField(raw['output_schema']),
+      'include_contents': strField(raw['include_contents']),
+      'guardrail_config': jsonStrField(raw['guardrail_config']),
+      'max_iterations': strField(raw['max_iterations']),
+      'disabled': (raw['disabled'] == true).toString(),
+      'hardcoded': (raw['hardcoded'] == true).toString(),
+      'expose_as_model': (raw['expose_as_model'] == true).toString(),
+      'debug_mode': (raw['debug_mode'] == true).toString(),
+    };
+
+    await _sendForm('PUT', '/dashboard/api/agents/${agent.id}', fields: fields);
+  }
+
   /// `GET /dashboard/api/usage/logs` — fetches paginated token usage & cost logs.
   Future<UsageLogsResponse> listUsageLogs({
     int hours = 24,
@@ -550,6 +722,38 @@ class MateApiClient {
     );
     if (response.body.isEmpty) return null;
     return jsonDecode(response.body);
+  }
+
+  Future<http.Response> _sendForm(
+    String method,
+    String path, {
+    required Map<String, String> fields,
+  }) async {
+    var tokens = await _requireTokens();
+    Future<http.Response> exec(String accessToken) async {
+      final request = http.Request(method, _resolve(path))
+        ..headers.addAll(_authHeaders(accessToken))
+        ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
+        ..bodyFields = fields;
+      final streamed = await _httpClient.send(request);
+      return http.Response.fromStream(streamed);
+    }
+
+    var response = await exec(tokens.accessToken);
+    if (response.statusCode == 401) {
+      tokens = await _refreshTokensSingleFlight(
+        failedAccessToken: tokens.accessToken,
+      );
+      response = await exec(tokens.accessToken);
+    }
+    if (response.statusCode == 401) {
+      await _handleSessionExpired();
+      throw UnauthorizedException(body: response.body);
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _buildException(response.statusCode, response.body);
+    }
+    return response;
   }
 
   Future<http.Response> _sendRaw(

@@ -36,8 +36,40 @@ class CodeExecutionResult {
 /// Disabled by default; always runs with a strict timeout and captures stdout/stderr.
 class CodeExecutorService {
   static const String runCodeToolName = 'local_run_code';
+  static const String runCommandToolName = 'local_run_command';
   static const int maxTimeoutSeconds = 30;
+  static const int maxCommandTimeoutSeconds = 120;
   static const int _maxOutputChars = 32000;
+
+  static LocalToolDescriptor buildRunCommandToolDescriptor() {
+    return LocalToolDescriptor(
+      sourceLabel: 'Local Shell',
+      declaration: makeClientToolDeclaration(
+        name: runCommandToolName,
+        description:
+            'Runs a shell command (e.g. git status, flutter test, npm run build, pytest, mvn test) inside an allowed folder with a timeout (max 120s) and returns stdout, stderr, and exit_code. Output is mirrored to the built-in Terminal panel.',
+        parameters: const {
+          'type': 'object',
+          'properties': {
+            'command': {
+              'type': 'string',
+              'description': 'Shell command to execute.',
+            },
+            'working_dir': {
+              'type': 'string',
+              'description':
+                  'Optional working directory inside an allowed folder. Defaults to the first allowed folder.',
+            },
+            'timeout_seconds': {
+              'type': 'integer',
+              'description': 'Optional timeout in seconds (1-120, default 30).',
+            },
+          },
+          'required': ['command'],
+        },
+      ),
+    );
+  }
 
   static LocalToolDescriptor buildToolDescriptor() {
     return LocalToolDescriptor(
@@ -198,8 +230,9 @@ class CodeExecutorService {
     required List<String> args,
     String? workingDirectory,
     required int timeoutSeconds,
+    int maxTimeout = maxTimeoutSeconds,
   }) async {
-    final clampedTimeout = timeoutSeconds.clamp(1, maxTimeoutSeconds);
+    final clampedTimeout = timeoutSeconds.clamp(1, maxTimeout);
     final env = McpManager.buildProcessEnvironment();
     final resolvedCmd = McpManager.resolveCommand(commandName, env);
     final sw = Stopwatch()..start();
@@ -267,6 +300,40 @@ class CodeExecutorService {
         durationMs: sw.elapsedMilliseconds,
       );
     }
+  }
+
+  /// Runs a shell command in [workingDirectory] (for build, test, git, etc.).
+  static Future<CodeExecutionResult> executeCommand({
+    required String command,
+    String? workingDirectory,
+    int timeoutSeconds = 30,
+  }) async {
+    final trimmed = command.trim();
+    if (trimmed.isEmpty) {
+      return const CodeExecutionResult(
+        exitCode: -1,
+        stdout: '',
+        stderr: 'Command cannot be empty.',
+        durationMs: 0,
+      );
+    }
+    if (Platform.isWindows) {
+      return _runProcess(
+        commandName: 'cmd.exe',
+        args: ['/c', trimmed],
+        workingDirectory: workingDirectory,
+        timeoutSeconds: timeoutSeconds,
+        maxTimeout: maxCommandTimeoutSeconds,
+      );
+    }
+    final shell = Platform.isMacOS ? '/bin/zsh' : '/bin/bash';
+    return _runProcess(
+      commandName: shell,
+      args: ['-lc', trimmed],
+      workingDirectory: workingDirectory,
+      timeoutSeconds: timeoutSeconds,
+      maxTimeout: maxCommandTimeoutSeconds,
+    );
   }
 
   static void _appendCapped(StringBuffer buf, String chunk) {
