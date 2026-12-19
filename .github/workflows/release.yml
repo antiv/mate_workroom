@@ -46,7 +46,7 @@ jobs:
         run: |
           rm -rf /tmp/mate_dmg_stage
           mkdir -p /tmp/mate_dmg_stage dist
-          cp -R build/macos/Build/Products/Release/mate_desktop.app "/tmp/mate_dmg_stage/MATE Workroom.app"
+          cp -R "build/macos/Build/Products/Release/MATE Workroom.app" "/tmp/mate_dmg_stage/MATE Workroom.app"
           ln -s /Applications /tmp/mate_dmg_stage/Applications
 
           if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then

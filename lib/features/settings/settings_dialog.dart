@@ -238,31 +238,84 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                           height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      else if (upd.availableUpdate != null)
-                        TextButton.icon(
-                          onPressed: () {
-                            final uri =
-                                Uri.tryParse(upd.availableUpdate!.releaseUrl);
-                            if (uri != null) {
-                              launchUrl(
-                                uri,
-                                mode: LaunchMode.externalApplication,
-                              );
-                            }
-                          },
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+                      else if (upd.isBusyUpdating)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          icon: const Icon(Icons.system_update_alt_rounded,
-                              size: 14),
-                          label: Text(
-                            'Update v${upd.availableUpdate!.latestVersion}',
-                          ),
+                            const SizedBox(width: 8),
+                            Text(
+                              upd.progressLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: mate.accent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        )
+                      else if (upd.availableUpdate != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () {
+                                final info = upd.availableUpdate!;
+                                if (info.canAutoInstall) {
+                                  updNotifier.downloadAndInstallUpdate();
+                                } else {
+                                  final uri = Uri.tryParse(info.releaseUrl);
+                                  if (uri != null) {
+                                    launchUrl(
+                                      uri,
+                                      mode: LaunchMode.externalApplication,
+                                    );
+                                  }
+                                }
+                              },
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.system_update_alt_rounded,
+                                  size: 14),
+                              label: Text(
+                                upd.availableUpdate!.canAutoInstall
+                                    ? 'Install v${upd.availableUpdate!.latestVersion}'
+                                    : 'Update v${upd.availableUpdate!.latestVersion}',
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Open release on GitHub',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 24,
+                                height: 24,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                Icons.open_in_new_rounded,
+                                size: 13,
+                                color: mate.textTertiary,
+                              ),
+                              onPressed: () {
+                                final uri = Uri.tryParse(
+                                    upd.availableUpdate!.releaseUrl);
+                                if (uri != null) {
+                                  launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                }
+                              },
+                            ),
+                          ],
                         )
                       else
                         TextButton(

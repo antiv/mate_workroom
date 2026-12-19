@@ -1062,61 +1062,131 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       horizontal: 20,
                       vertical: 8,
                     ),
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.system_update_alt_rounded,
-                          size: 16,
-                          color: mate.accent,
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.system_update_alt_rounded,
+                              size: 16,
+                              color: mate.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                updateState.isBusyUpdating
+                                    ? updateState.progressLabel
+                                    : updateState.errorMessage != null
+                                        ? updateState.errorMessage!
+                                        : updateState.statusMessage != null
+                                            ? updateState.statusMessage!
+                                            : 'MATE Workroom v${updateState.availableUpdate!.latestVersion} is available.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: updateState.errorMessage != null
+                                      ? mate.danger
+                                      : mate.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (!updateState.isBusyUpdating) ...[
+                              FilledButton.tonal(
+                                onPressed: () {
+                                  final upd = updateState.availableUpdate!;
+                                  if (upd.canAutoInstall) {
+                                    ref
+                                        .read(updateCheckerProvider.notifier)
+                                        .downloadAndInstallUpdate();
+                                  } else {
+                                    final uri = Uri.tryParse(upd.releaseUrl);
+                                    if (uri != null) {
+                                      launchUrl(
+                                        uri,
+                                        mode: LaunchMode.externalApplication,
+                                      );
+                                    }
+                                  }
+                                },
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: Text(
+                                  updateState.availableUpdate!.canAutoInstall
+                                      ? 'Update & Restart'
+                                      : 'Download',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: 'Open release on GitHub',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 24,
+                                  height: 24,
+                                ),
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 14,
+                                  color: mate.textSecondary,
+                                ),
+                                onPressed: () {
+                                  final uri = Uri.tryParse(
+                                    updateState.availableUpdate!.releaseUrl,
+                                  );
+                                  if (uri != null) {
+                                    launchUrl(
+                                      uri,
+                                      mode: LaunchMode.externalApplication,
+                                    );
+                                  }
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Dismiss',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 24,
+                                  height: 24,
+                                ),
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: mate.textSecondary,
+                                ),
+                                onPressed: ref
+                                    .read(updateCheckerProvider.notifier)
+                                    .dismissBanner,
+                              ),
+                            ],
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'MATE Workroom v${updateState.availableUpdate!.latestVersion} is available.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: mate.textPrimary,
-                              fontWeight: FontWeight.w600,
+                        if (updateState.isBusyUpdating) ...[
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: updateState.isInstalling
+                                  ? null
+                                  : updateState.downloadProgress,
+                              minHeight: 4,
+                              backgroundColor:
+                                  mate.border.withValues(alpha: 0.5),
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(mate.accent),
                             ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            final uri = Uri.tryParse(
-                              updateState.availableUpdate!.releaseUrl,
-                            );
-                            if (uri != null) {
-                              launchUrl(
-                                uri,
-                                mode: LaunchMode.externalApplication,
-                              );
-                            }
-                          },
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text('Download'),
-                        ),
-                        IconButton(
-                          tooltip: 'Dismiss',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 24,
-                            height: 24,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 15,
-                            color: mate.textSecondary,
-                          ),
-                          onPressed: ref
-                              .read(updateCheckerProvider.notifier)
-                              .dismissBanner,
-                        ),
+                        ],
                       ],
                     ),
                   ),

@@ -15,7 +15,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>MATE Workroom</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>MATE Workroom</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
