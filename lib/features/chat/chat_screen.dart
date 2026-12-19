@@ -16,6 +16,7 @@ import '../../core/models/chat_models.dart';
 import '../../core/theme/mate_theme.dart';
 import '../../core/update/update_checker.dart';
 import '../../platform/platform_capabilities.dart';
+import '../agents/agent_editor_dialog.dart';
 import '../approvals/approvals_inbox_view.dart';
 import '../approvals/approvals_providers.dart';
 import '../automations/automations_provider.dart';
@@ -257,6 +258,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       older: key == LogicalKeyboardKey.arrowUp,
     );
     return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  Future<void> _openCreateAgentDialog() async {
+    final client = ref.read(authProvider).apiClient;
+    if (client == null) return;
+    final result = await showAgentEditorDialog(context, client: client);
+    if (result == null || !mounted) return;
+
+    final chatNotifier = ref.read(chatProvider.notifier);
+    await chatNotifier.loadPalette();
+    if (!mounted) return;
+
+    final updatedAgents = ref.read(chatProvider).agents;
+    final created = updatedAgents
+        .where((a) => a.name == result.agentName)
+        .firstOrNull;
+    if (created != null) {
+      setState(() {
+        _showingInbox = false;
+        _showingAutomations = false;
+        _showingSkills = false;
+      });
+      await chatNotifier.selectAgent(created);
+    }
+    if (!mounted) return;
+    final msg = result.warning != null
+        ? 'Agent "${result.agentName}" created (${result.warning})'
+        : 'Agent "${result.agentName}" created and ready to chat.';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _openEditAgentDialog(AgentInfo agent) async {
+    final client = ref.read(authProvider).apiClient;
+    if (client == null) return;
+    try {
+      final configs = await client.listAgentConfigs();
+      if (!mounted) return;
+      final existing =
+          configs.where((c) => c.name == agent.name).firstOrNull;
+      if (existing == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not load config for "${agent.name}".'),
+          ),
+        );
+        return;
+      }
+      final result = await showAgentEditorDialog(
+        context,
+        client: client,
+        existing: existing,
+      );
+      if (result == null || !mounted) return;
+
+      final chatNotifier = ref.read(chatProvider.notifier);
+      await chatNotifier.loadPalette();
+      if (!result.deleted) {
+        await chatNotifier.reloadActiveAgentContext();
+      }
+      if (!mounted) return;
+      final msg = result.deleted
+          ? 'Agent "${result.agentName}" deleted.'
+          : (result.warning != null
+              ? 'Agent "${result.agentName}" updated (${result.warning})'
+              : 'Agent "${result.agentName}" updated and reloaded.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to open agent editor: $e')),
+      );
+    }
   }
 
   Future<void> _attachPaths(Iterable<String> paths) async {
@@ -516,12 +589,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _openCommandPalette() {
     final chatNotifier = ref.read(chatProvider.notifier);
+    final auth = ref.read(authProvider);
+    final isAdmin = auth.me?.isAdmin == true || auth.me?.isPlatformAdmin == true;
     showCommandPaletteDialog(
       context,
       onNewChat: () {
         setState(() => _showingInbox = false);
         chatNotifier.createNewSession();
       },
+      onCreateAgent: isAdmin ? _openCreateAgentDialog : null,
       onOpenInbox: () {
         setState(() => _showingInbox = true);
         ref.read(approvalsProvider.notifier).refresh();
@@ -713,6 +789,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           showSettingsDialog(context);
         },
         onRefresh: chatNotifier.loadPalette,
+        onCreateAgent: (auth.me?.isAdmin == true ||
+                auth.me?.isPlatformAdmin == true)
+            ? () {
+                closeDrawerIfNeeded();
+                _openCreateAgentDialog();
+              }
+            : null,
+        onEditAgent: (auth.me?.isAdmin == true ||
+                auth.me?.isPlatformAdmin == true)
+            ? (agent) {
+                closeDrawerIfNeeded();
+                _openEditAgentDialog(agent);
+              }
+            : null,
         onSelectAgent: (agent) {
           setState(() {
             _showingInbox = false;
@@ -1553,10 +1643,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     ),
                   ),
 
-                // Messages or Welcome state
+                // Messages, Loading Session, or Welcome state
+                if (chat.isLoadingSession)
+                  LinearProgressIndicator(
+                    minHeight: 2,
+                    backgroundColor: Colors.transparent,
+                    color: mate.accent,
+                  ),
                 Expanded(
-                  child: chat.visibleMessages.isEmpty
-                      ? _EmptyConversationState(
+                  child: chat.isLoadingSession
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: mate.accent,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Loading session…',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: mate.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : chat.visibleMessages.isEmpty
+                          ? _EmptyConversationState(
                           agent: chat.selectedAgent,
                           onPromptTap: (prompt) => _send(prompt),
                         )
@@ -1594,6 +1713,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                       chatNotifier.closePreview();
                                       setState(() {
                                         _showingFileExplorer = false;
+                                        _showingArtifactsGallery = false;
+                                        _showingTerminal = false;
+                                        _showingCanvas = false;
+                                        _showingContextInspector = false;
+                                        _showingChanges = false;
                                         _browserUrl = url;
                                         _showingBrowser = true;
                                       });
@@ -1802,7 +1926,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 controller: _inputController,
                                 focusNode: _inputFocusNode,
                                 enabled: chat.selectedAgent != null &&
-                                    !chat.isStreaming,
+                                    !chat.isStreaming &&
+                                    !chat.isLoadingSession,
                                 onChanged: (val) {
                                   _historyIndex = -1;
                                   chatNotifier.setDraft(val);
@@ -2232,6 +2357,8 @@ class _Sidebar extends StatefulWidget {
     required this.onOpenSkills,
     required this.onOpenSettings,
     required this.onRefresh,
+    this.onCreateAgent,
+    this.onEditAgent,
     required this.onSelectAgent,
     required this.onNewChat,
     required this.onOpenSession,
@@ -2256,6 +2383,8 @@ class _Sidebar extends StatefulWidget {
   final VoidCallback onOpenSkills;
   final VoidCallback onOpenSettings;
   final VoidCallback onRefresh;
+  final VoidCallback? onCreateAgent;
+  final ValueChanged<AgentInfo>? onEditAgent;
   final ValueChanged<AgentInfo> onSelectAgent;
   final VoidCallback onNewChat;
   final ValueChanged<String> onOpenSession;
@@ -2636,6 +2765,24 @@ class _SidebarState extends State<_Sidebar> {
                             color: mate.textTertiary,
                           ),
                         ),
+                      if (widget.onCreateAgent != null) ...[
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: 'Create new agent (with AI helper)',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: widget.onCreateAgent,
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 16,
+                                color: mate.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -2764,6 +2911,22 @@ class _SidebarState extends State<_Sidebar> {
                           subtitle: agent.description,
                           selected: selected,
                           onTap: () => widget.onSelectAgent(agent),
+                          trailing: (selected && widget.onEditAgent != null)
+                              ? IconButton(
+                                  tooltip: 'Edit agent',
+                                  iconSize: 15,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 26,
+                                    height: 26,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.tune_rounded,
+                                    color: mate.textTertiary,
+                                  ),
+                                  onPressed: () => widget.onEditAgent!(agent),
+                                )
+                              : null,
                         );
                       },
                     ),
@@ -2844,8 +3007,11 @@ class _SidebarState extends State<_Sidebar> {
                               itemCount: chat.sessions.length,
                               itemBuilder: (context, index) {
                                 final session = chat.sessions[index];
-                                final selected =
-                                    chat.selectedSession?.id == session.id;
+                                final isLoadingThis =
+                                    chat.loadingSessionId == session.id;
+                                final selected = isLoadingThis ||
+                                    (chat.loadingSessionId == null &&
+                                        chat.selectedSession?.id == session.id);
                                 final isUnread = widget.unreadSessionIds
                                     .contains(session.id);
                                 return _SidebarItem(
@@ -2856,7 +3022,20 @@ class _SidebarState extends State<_Sidebar> {
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (isUnread)
+                                      if (isLoadingThis)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(right: 6),
+                                          child: SizedBox(
+                                            width: 13,
+                                            height: 13,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 1.8,
+                                              color: mate.accent,
+                                            ),
+                                          ),
+                                        )
+                                      else if (isUnread)
                                         Container(
                                           width: 7,
                                           height: 7,
@@ -3562,7 +3741,7 @@ class _MessageRow extends StatelessWidget {
                   MarkdownBody(
                     data: message.isStreaming
                         ? message.text
-                        : _linkifyLocalFiles(message.text),
+                        : linkifyMarkdownUrls(_linkifyLocalFiles(message.text)),
                     selectable: true,
                     builders: {
                       'code': MateCodeBlockBuilder(
@@ -3852,4 +4031,62 @@ class _ResizeHandleState extends State<_ResizeHandle> {
       ),
     );
   }
+}
+
+final _markdownUrlTokenRegex = RegExp(
+  // 1. Fenced code blocks (leave untouched)
+  r'```[\s\S]*?```'
+  // 2. Existing Markdown links `[label](href)` (leave untouched)
+  r'|\[[^\]]*\]\([^\)]*\)'
+  // 3. Angle-bracket autolinks `<http://...>` (leave untouched)
+  r'|<https?://[^>]+>'
+  // 4. Inline-code URLs `` `http://localhost:5173/` `` (group 1)
+  r'|`(https?://[^\s`]+)`'
+  // 5. Bare URLs including localhost/IP/ports (group 2)
+  r'''|(https?://[^\s<>()\[\]"`'*_]+)''',
+  caseSensitive: false,
+);
+
+/// Converts bare `http://` / `https://` URLs (including `http://localhost:5173/`
+/// which GFM autolinks skip because `localhost` has no dot) and inline-code
+/// URLs into clickable Markdown links, while leaving fenced code blocks and
+/// existing Markdown links untouched.
+String linkifyMarkdownUrls(String text) {
+  if (!text.contains('http://') &&
+      !text.contains('https://') &&
+      !text.contains('HTTP://') &&
+      !text.contains('HTTPS://')) {
+    return text;
+  }
+
+  return text.replaceAllMapped(_markdownUrlTokenRegex, (m) {
+    final inlineCodeUrl = m.group(1);
+    if (inlineCodeUrl != null) {
+      return '[`$inlineCodeUrl`]($inlineCodeUrl)';
+    }
+
+    final bareUrl = m.group(2);
+    if (bareUrl != null) {
+      var url = bareUrl;
+      var suffix = '';
+      while (url.isNotEmpty) {
+        final last = url[url.length - 1];
+        if (last == '.' ||
+            last == ',' ||
+            last == ';' ||
+            last == ':' ||
+            last == '!' ||
+            last == '?') {
+          suffix = '$last$suffix';
+          url = url.substring(0, url.length - 1);
+        } else {
+          break;
+        }
+      }
+      if (url.isEmpty) return m.group(0)!;
+      return '[$url]($url)$suffix';
+    }
+
+    return m.group(0)!;
+  });
 }

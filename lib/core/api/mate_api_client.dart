@@ -531,6 +531,177 @@ class MateApiClient {
     await _sendForm('PUT', '/dashboard/api/agents/${agent.id}', fields: fields);
   }
 
+  /// `GET /dashboard/api/projects` — lists projects in the current workspace.
+  Future<List<DashboardProject>> listProjects() async {
+    final json = await _sendJson('GET', '/dashboard/api/projects')
+        as Map<String, dynamic>;
+    final raw = json['projects'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(DashboardProject.fromJson)
+          .where((p) => p.id > 0 && p.name.isNotEmpty)
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// `POST /dashboard/api/agents/generate` — drafts an agent config from a
+  /// plain-language [prompt] using the server's generator model (admin-only).
+  Future<GeneratedAgentDraft> generateAgent({
+    required String prompt,
+    int? projectId,
+  }) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/agents/generate',
+      body: {
+        'prompt': prompt,
+        'project_id': ?projectId,
+      },
+    ) as Map<String, dynamic>;
+    return GeneratedAgentDraft.fromJson(json);
+  }
+
+  /// `POST /dashboard/api/agents` — creates a new agent config (form-encoded).
+  Future<void> createAgent({
+    required String name,
+    String type = 'llm',
+    required int projectId,
+    String? modelName,
+    required String description,
+    required String instruction,
+    Map<String, dynamic> toolConfig = const {},
+    List<String> parentAgents = const [],
+    String? allowedForRoles,
+    bool exposeAsModel = false,
+    bool debugMode = false,
+  }) async {
+    final fields = <String, String>{
+      'name': name.trim(),
+      'type': type.trim().isEmpty ? 'llm' : type.trim(),
+      'project_id': '$projectId',
+      if (modelName != null && modelName.trim().isNotEmpty)
+        'model_name': modelName.trim(),
+      'description': description.trim(),
+      'instruction': instruction.trim(),
+      'parent_agents': jsonEncode(parentAgents),
+      if (allowedForRoles != null && allowedForRoles.trim().isNotEmpty)
+        'allowed_for_roles': allowedForRoles.trim(),
+      'tool_config': toolConfig.isEmpty ? '' : jsonEncode(toolConfig),
+      'mcp_servers_config': '',
+      'planner_config': '',
+      'generate_content_config': '',
+      'input_schema': '',
+      'output_schema': '',
+      'include_contents': '',
+      'guardrail_config': '',
+      'max_iterations': '',
+      'disabled': 'false',
+      'hardcoded': 'false',
+      'expose_as_model': exposeAsModel.toString(),
+      'debug_mode': debugMode.toString(),
+    };
+    await _sendForm('POST', '/dashboard/api/agents', fields: fields);
+  }
+
+  /// `PUT /dashboard/api/agents/{id}` — updates an existing agent's core
+  /// fields while preserving untouched config fields and stored secret
+  /// sentinels verbatim.
+  Future<void> updateAgentConfig(
+    DashboardAgentConfig existing, {
+    required String name,
+    required int projectId,
+    String? modelName,
+    required String description,
+    required String instruction,
+    required Map<String, dynamic> toolConfig,
+  }) async {
+    final raw = existing.raw;
+
+    String jsonStrField(dynamic v) {
+      if (v == null) return '';
+      if (v is String) return v;
+      return jsonEncode(v);
+    }
+
+    String strField(dynamic v) => v == null ? '' : v.toString();
+
+    final fields = <String, String>{
+      'name': name.trim(),
+      'type': strField(raw['type'] ?? existing.type),
+      'project_id': '$projectId',
+      if (modelName != null && modelName.trim().isNotEmpty)
+        'model_name': modelName.trim()
+      else if (raw['model_name'] != null)
+        'model_name': strField(raw['model_name']),
+      if (raw['model_base_url'] != null)
+        'model_base_url': strField(raw['model_base_url']),
+      if (raw['model_api_key'] != null)
+        'model_api_key': strField(raw['model_api_key']),
+      if (raw['fallback_model'] != null)
+        'fallback_model': strField(raw['fallback_model']),
+      if (raw['ai_disclosure'] != null)
+        'ai_disclosure': strField(raw['ai_disclosure']),
+      if (raw['ai_disclosure_waiver'] != null)
+        'ai_disclosure_waiver': strField(raw['ai_disclosure_waiver']),
+      'description': description.trim(),
+      'instruction': instruction.trim(),
+      'parent_agents': jsonStrField(raw['parent_agents'] ?? const []),
+      if (raw['allowed_for_roles'] != null)
+        'allowed_for_roles': jsonStrField(raw['allowed_for_roles']),
+      'tool_config': toolConfig.isEmpty ? '' : jsonEncode(toolConfig),
+      'mcp_servers_config': jsonStrField(raw['mcp_servers_config']),
+      'planner_config': jsonStrField(raw['planner_config']),
+      'generate_content_config': jsonStrField(raw['generate_content_config']),
+      'input_schema': jsonStrField(raw['input_schema']),
+      'output_schema': jsonStrField(raw['output_schema']),
+      'include_contents': strField(raw['include_contents']),
+      'guardrail_config': jsonStrField(raw['guardrail_config']),
+      'max_iterations': strField(raw['max_iterations']),
+      'disabled': (raw['disabled'] == true).toString(),
+      'hardcoded': (raw['hardcoded'] == true).toString(),
+      'expose_as_model': (raw['expose_as_model'] == true).toString(),
+      'debug_mode': (raw['debug_mode'] == true).toString(),
+    };
+    await _sendForm('PUT', '/dashboard/api/agents/${existing.id}',
+        fields: fields);
+  }
+
+  /// `POST /dashboard/api/agents/{agent_name}/create-folder` — materializes
+  /// `agents/{agent_name}/` from the server template so ADK can load a newly
+  /// created root agent without restarting.
+  Future<void> createAgentFolder(String agentName) async {
+    await _sendJson(
+      'POST',
+      '/dashboard/api/agents/${Uri.encodeComponent(agentName)}/create-folder',
+    );
+  }
+
+  /// `POST /dashboard/api/agents/{agent_name}/reinitialize` — live-reloads
+  /// the agent on the ADK runtime without restarting the server.
+  Future<void> reinitializeAgent(String agentName) async {
+    await _sendJson(
+      'POST',
+      '/dashboard/api/agents/${Uri.encodeComponent(agentName)}/reinitialize',
+    );
+  }
+
+  /// `DELETE /dashboard/api/agents/{config_id}` — deletes an agent config
+  /// and optionally its template folder on the server (skipped if hardcoded).
+  Future<void> deleteAgent(
+    int configId, {
+    bool deleteFolder = false,
+  }) async {
+    await _sendRaw(
+      'DELETE',
+      '/dashboard/api/agents/$configId',
+      queryParameters: {
+        'delete_folder': deleteFolder.toString(),
+      },
+    );
+  }
+
   /// `GET /dashboard/api/usage/logs` — fetches paginated token usage & cost logs.
   Future<UsageLogsResponse> listUsageLogs({
     int hours = 24,

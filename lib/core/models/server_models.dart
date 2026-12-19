@@ -683,7 +683,12 @@ class DashboardAgentConfig {
     required this.name,
     this.type = 'llm',
     this.description = '',
+    this.instruction = '',
+    this.modelName = '',
+    this.projectId,
     this.skills = const [],
+    this.toolConfig = const {},
+    this.parentAgents = const [],
     this.raw = const {},
   });
 
@@ -691,32 +696,129 @@ class DashboardAgentConfig {
   final String name;
   final String type;
   final String description;
+  final String instruction;
+  final String modelName;
+  final int? projectId;
   final List<String> skills;
+  final Map<String, dynamic> toolConfig;
+  final List<String> parentAgents;
   final Map<String, dynamic> raw;
+
+  bool get clientToolsEnabled => toolConfig['client_tools'] == true;
+  bool get isRootAgent => parentAgents.isEmpty;
+  bool get isHardcoded => raw['hardcoded'] == true;
 
   factory DashboardAgentConfig.fromJson(Map<String, dynamic> json) {
     var parsedSkills = <String>[];
     final rawToolCfg = json['tool_config'];
-    Map<String, dynamic>? toolMap;
+    Map<String, dynamic> toolMap = const {};
     if (rawToolCfg is Map<String, dynamic>) {
-      toolMap = rawToolCfg;
+      toolMap = Map<String, dynamic>.from(rawToolCfg);
     } else if (rawToolCfg is String && rawToolCfg.trim().isNotEmpty) {
       try {
         final decoded = jsonDecode(rawToolCfg);
-        if (decoded is Map<String, dynamic>) toolMap = decoded;
+        if (decoded is Map<String, dynamic>) {
+          toolMap = Map<String, dynamic>.from(decoded);
+        }
       } catch (_) {}
     }
-    final rawSkills = toolMap?['skills'];
+    final rawSkills = toolMap['skills'];
     if (rawSkills is List) {
       parsedSkills = rawSkills.map((e) => e.toString()).toList(growable: false);
+    }
+    var parsedParents = <String>[];
+    final rawParents = json['parent_agents'];
+    if (rawParents is List) {
+      parsedParents =
+          rawParents.map((e) => e.toString()).toList(growable: false);
+    } else if (rawParents is String && rawParents.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawParents);
+        if (decoded is List) {
+          parsedParents =
+              decoded.map((e) => e.toString()).toList(growable: false);
+        }
+      } catch (_) {}
     }
     return DashboardAgentConfig(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: (json['name'] as String?) ?? '',
       type: (json['type'] as String?) ?? 'llm',
       description: (json['description'] as String?) ?? '',
+      instruction: (json['instruction'] as String?) ?? '',
+      modelName: (json['model_name'] as String?) ?? '',
+      projectId: (json['project_id'] as num?)?.toInt(),
       skills: parsedSkills,
+      toolConfig: toolMap,
+      parentAgents: parsedParents,
       raw: json,
+    );
+  }
+}
+
+class DashboardProject {
+  const DashboardProject({
+    required this.id,
+    required this.name,
+    this.description = '',
+  });
+
+  final int id;
+  final String name;
+  final String description;
+
+  factory DashboardProject.fromJson(Map<String, dynamic> json) {
+    return DashboardProject(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+    );
+  }
+}
+
+class GeneratedAgentDraft {
+  const GeneratedAgentDraft({
+    required this.name,
+    this.type = 'llm',
+    required this.description,
+    required this.instruction,
+    this.modelName = '',
+    this.skills = const [],
+    this.toolConfig = const {},
+    this.generatorModel,
+    this.notes = const [],
+  });
+
+  final String name;
+  final String type;
+  final String description;
+  final String instruction;
+  final String modelName;
+  final List<String> skills;
+  final Map<String, dynamic> toolConfig;
+  final String? generatorModel;
+  final List<String> notes;
+
+  factory GeneratedAgentDraft.fromJson(Map<String, dynamic> json) {
+    final rawSkills = json['skills'];
+    final rawToolCfg = json['tool_config'];
+    final rawNotes = json['notes'];
+    return GeneratedAgentDraft(
+      name: (json['name'] as String?) ?? '',
+      type: (json['type'] as String?) ?? 'llm',
+      description: (json['description'] as String?) ?? '',
+      instruction: (json['instruction'] as String?) ?? '',
+      modelName: (json['model_name'] as String?) ?? '',
+      skills: rawSkills is List
+          ? rawSkills.map((e) => e.toString()).toList(growable: false)
+          : const [],
+      toolConfig: rawToolCfg is Map<String, dynamic>
+          ? Map<String, dynamic>.from(rawToolCfg)
+          : const {},
+      generatorModel: json['generator_model'] as String?,
+      notes: rawNotes is List
+          ? rawNotes.map((e) => e.toString()).toList(growable: false)
+          : const [],
     );
   }
 }

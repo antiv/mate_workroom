@@ -113,6 +113,7 @@ class ChatState {
     this.agents = const [],
     this.selectedAgent,
     this.isLoadingSessions = false,
+    this.loadingSessionId,
     this.sessions = const [],
     this.selectedSession,
     this.sessionEvents = const [],
@@ -133,8 +134,11 @@ class ChatState {
   final List<AgentInfo> agents;
   final AgentInfo? selectedAgent;
   final bool isLoadingSessions;
+  final String? loadingSessionId;
   final List<SessionInfo> sessions;
   final SessionInfo? selectedSession;
+
+  bool get isLoadingSession => loadingSessionId != null;
   final List<ChatEvent> sessionEvents;
   final String? detectedModelName;
   final AgentContextInfo? agentContext;
@@ -181,6 +185,7 @@ class ChatState {
     List<AgentInfo>? agents,
     AgentInfo? selectedAgent,
     bool? isLoadingSessions,
+    String? loadingSessionId,
     List<SessionInfo>? sessions,
     SessionInfo? selectedSession,
     List<ChatEvent>? sessionEvents,
@@ -198,6 +203,7 @@ class ChatState {
     bool clearError = false,
     bool clearLastFailed = false,
     bool clearSelectedSession = false,
+    bool clearLoadingSession = false,
     bool clearDetectedModel = false,
     bool clearAgentContext = false,
     bool clearPreview = false,
@@ -207,6 +213,9 @@ class ChatState {
       agents: agents ?? this.agents,
       selectedAgent: selectedAgent ?? this.selectedAgent,
       isLoadingSessions: isLoadingSessions ?? this.isLoadingSessions,
+      loadingSessionId: clearLoadingSession
+          ? null
+          : (loadingSessionId ?? this.loadingSessionId),
       sessions: sessions ?? this.sessions,
       selectedSession: clearSelectedSession
           ? null
@@ -239,6 +248,7 @@ class ChatNotifier extends Notifier<ChatState> {
   StreamSubscription<ChatEvent>? _activeStreamSub;
   Completer<void>? _activeTurnCompleter;
   int _streamGeneration = 0;
+  int _openSessionGeneration = 0;
   String? _lastSentUserText;
 
   void setDraft(String text) {
@@ -389,6 +399,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
   Future<void> selectAgent(AgentInfo agent) async {
     if (state.selectedAgent?.name == agent.name) return;
+    _openSessionGeneration++;
     await _cancelStream();
     await ref
         .read(localSettingsProvider)
@@ -397,6 +408,7 @@ class ChatNotifier extends Notifier<ChatState> {
       selectedAgent: agent,
       sessions: const [],
       clearSelectedSession: true,
+      clearLoadingSession: true,
       clearDetectedModel: true,
       clearAgentContext: true,
       sessionEvents: const [],
@@ -497,7 +509,9 @@ class ChatNotifier extends Notifier<ChatState> {
     final agent = state.selectedAgent;
     if (client == null || userId == null || agent == null) return null;
 
+    _openSessionGeneration++;
     await _cancelStream();
+    state = state.copyWith(clearLoadingSession: true);
     try {
       final created = await client.createSession(
         agent: agent.name,
@@ -523,21 +537,31 @@ class ChatNotifier extends Notifier<ChatState> {
     final userId = _userId;
     final agent = state.selectedAgent;
     if (client == null || userId == null || agent == null) return;
+    if (state.loadingSessionId == sessionId) return;
 
+    final gen = ++_openSessionGeneration;
     await _cancelStream();
+    if (gen != _openSessionGeneration) return;
     ref.read(notificationsPollerProvider.notifier).markSessionRead(sessionId);
-    state = state.copyWith(clearError: true);
+    state = state.copyWith(
+      loadingSessionId: sessionId,
+      clearError: true,
+    );
     try {
       final results = await Future.wait<dynamic>([
-        client.getSession(
-          agent: agent.name,
-          userId: userId,
-          sessionId: sessionId,
-        ),
+        client
+            .getSession(
+              agent: agent.name,
+              userId: userId,
+              sessionId: sessionId,
+            )
+            .timeout(const Duration(seconds: 25)),
         client
             .getSessionFeedback(sessionId)
+            .timeout(const Duration(seconds: 8))
             .catchError((_) => <String, String>{}),
       ]);
+      if (gen != _openSessionGeneration) return;
       final full = results[0] as SessionInfo;
       final ratings = results[1] as Map<String, String>;
       final messages = _eventsToMessages(full.events, ratings: ratings);
@@ -550,6 +574,7 @@ class ChatNotifier extends Notifier<ChatState> {
       }
       state = state.copyWith(
         selectedSession: full,
+        clearLoadingSession: true,
         sessionEvents: full.events,
         detectedModelName: modelFromEvents ?? state.detectedModelName,
         messages: messages,
@@ -568,7 +593,16 @@ class ChatNotifier extends Notifier<ChatState> {
         ));
       }
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to load session: $e');
+      if (gen != _openSessionGeneration) return;
+      state = state.copyWith(
+        clearLoadingSession: true,
+        errorMessage: 'Failed to load session: $e',
+      );
+    } finally {
+      if (gen == _openSessionGeneration &&
+          state.loadingSessionId == sessionId) {
+        state = state.copyWith(clearLoadingSession: true);
+      }
     }
   }
 

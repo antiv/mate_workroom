@@ -11,6 +11,7 @@ import 'chat_providers.dart';
 Future<void> showCommandPaletteDialog(
   BuildContext context, {
   required VoidCallback onNewChat,
+  VoidCallback? onCreateAgent,
   required VoidCallback onOpenInbox,
   required VoidCallback onOpenSettings,
   VoidCallback? onToggleTerminal,
@@ -22,6 +23,7 @@ Future<void> showCommandPaletteDialog(
     context: context,
     builder: (_) => _CommandPaletteDialog(
       onNewChat: onNewChat,
+      onCreateAgent: onCreateAgent,
       onOpenInbox: onOpenInbox,
       onOpenSettings: onOpenSettings,
       onToggleTerminal: onToggleTerminal,
@@ -35,6 +37,7 @@ Future<void> showCommandPaletteDialog(
 class _CommandPaletteDialog extends ConsumerStatefulWidget {
   const _CommandPaletteDialog({
     required this.onNewChat,
+    this.onCreateAgent,
     required this.onOpenInbox,
     required this.onOpenSettings,
     this.onToggleTerminal,
@@ -44,6 +47,7 @@ class _CommandPaletteDialog extends ConsumerStatefulWidget {
   });
 
   final VoidCallback onNewChat;
+  final VoidCallback? onCreateAgent;
   final VoidCallback onOpenInbox;
   final VoidCallback onOpenSettings;
   final VoidCallback? onToggleTerminal;
@@ -181,54 +185,70 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.all(10),
                 children: [
-                  if (q.isEmpty) ...[
+                  if (q.isEmpty ||
+                      (widget.onCreateAgent != null &&
+                          'create new agent ai helper'.contains(q))) ...[
                     _PaletteSection('ACTIONS'),
-                    _PaletteRow(
-                      icon: Icons.add_rounded,
-                      label: 'New chat',
-                      shortcut: '⌘N',
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onNewChat();
-                      },
-                    ),
-                    _PaletteRow(
-                      icon: Icons.inbox_outlined,
-                      label: 'Open Approvals Inbox',
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onOpenInbox();
-                      },
-                    ),
-                    if (widget.onToggleTerminal != null)
+                    if (q.isEmpty)
                       _PaletteRow(
-                        icon: Icons.terminal_rounded,
-                        label: 'Toggle Terminal',
-                        shortcut: '⌘J',
+                        icon: Icons.add_rounded,
+                        label: 'New chat',
+                        shortcut: '⌘N',
                         onTap: () {
                           Navigator.of(context).pop();
-                          widget.onToggleTerminal!();
+                          widget.onNewChat();
                         },
                       ),
-                    if (widget.onToggleCanvas != null)
+                    if (widget.onCreateAgent != null)
                       _PaletteRow(
-                        icon: Icons.draw_rounded,
-                        label: 'Toggle Canvas & Live Preview',
-                        shortcut: '⌘E',
+                        icon: Icons.auto_awesome_rounded,
+                        label: 'Create new agent (AI Helper)',
+                        subtitle:
+                            'Draft & live-activate a workspace agent',
                         onTap: () {
                           Navigator.of(context).pop();
-                          widget.onToggleCanvas!();
+                          widget.onCreateAgent!();
                         },
                       ),
-                    _PaletteRow(
-                      icon: Icons.settings_outlined,
-                      label: 'Open Settings',
-                      shortcut: '⌘,',
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onOpenSettings();
-                      },
-                    ),
+                    if (q.isEmpty) ...[
+                      _PaletteRow(
+                        icon: Icons.inbox_outlined,
+                        label: 'Open Approvals Inbox',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onOpenInbox();
+                        },
+                      ),
+                      if (widget.onToggleTerminal != null)
+                        _PaletteRow(
+                          icon: Icons.terminal_rounded,
+                          label: 'Toggle Terminal',
+                          shortcut: '⌘J',
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            widget.onToggleTerminal!();
+                          },
+                        ),
+                      if (widget.onToggleCanvas != null)
+                        _PaletteRow(
+                          icon: Icons.draw_rounded,
+                          label: 'Toggle Canvas & Live Preview',
+                          shortcut: '⌘E',
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            widget.onToggleCanvas!();
+                          },
+                        ),
+                      _PaletteRow(
+                        icon: Icons.settings_outlined,
+                        label: 'Open Settings',
+                        shortcut: '⌘,',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onOpenSettings();
+                        },
+                      ),
+                    ],
                   ],
                   if (matchingAgents.isNotEmpty) ...[
                     const _PaletteSection('AGENTS'),

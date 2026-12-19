@@ -36,6 +36,9 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
   - Full local coding toolset (up to 35 rounds/turn): `local_find_files`, `local_grep`, line-range `local_read_file`, surgical `local_edit_file`, `local_write_file`, `local_list_directory`, `local_run_code`, and `local_run_command` (shell execution with explicit per-call approval and output mirrored to the Terminal).
   - **Git-Style File Diff & Discard Changes**: automatic `+N / -M` added/removed line highlighting with 1-click **Keep** or **Discard** (revert on disk), plus a multi-file **Changes & Git** panel (`git status` + `HEAD` diff, **Keep all** / **Discard all**).
   - **`@` File Mentions** autocomplete in the chat composer and automatic **`AGENTS.md` / `CLAUDE.md`** project rules injection on new sessions.
+- **Create, Edit & Delete Agents with AI Helper (`v1.8`)**
+  - Workspace admins can create new root agents directly from the sidebar (`+` next to **AGENTS**) or via **Command Palette** (`⌘K` / `Ctrl+K` → *Create new agent*), and edit or delete the active agent (`tune` icon) — with an integrated **AI Agent Helper** (`POST /dashboard/api/agents/generate`) that drafts name, model, description, system instruction, and matching workspace skills.
+  - Built-in **Allow Local Tools (`client_tools`)** toggle, safe **Delete** confirmation (with optional template folder cleanup), and automatic folder creation + live ADK reload (`create-folder` → `reinitialize`) so newly created agents are ready to chat immediately without restarting MATE.
 - **MATE Skills Manager & Inline Skill Visibility**
   - Manage workspace skills directly in desktop (**Skills** sidebar view): browse/install from the built-in **MATE Catalog**, create/edit `SKILL.md` versions, **AI Generate** drafts, auto-assign new skills to your active agent, and assign/unassign skills across any workspace agent.
   - Always-visible inline **`Used skill: <name>`** badges in chat whenever an agent invokes `load_skill`, `load_skill_resource`, or `run_skill_script`.
@@ -43,7 +46,7 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
   - Multi-tab interactive **PTY Terminal** (`⌘J` / `Ctrl+J`) supporting macOS, Linux, PowerShell, and Windows CMD.
   - **Editable Canvas & Live Preview** (`⌘E` / `Ctrl+E`) for Markdown, HTML, SVG, Mermaid, and JSON.
   - **MCP Studio**: local `stdio` + remote Streamable HTTP MCP servers, custom `env` variables, live logs, categorized catalog, and 1-click import from `claude_desktop_config.json`.
-  - **Document Preview, Code Editor & Embedded Browser**: visual PDFKit pages, DOCX/XLSX/PPTX/Markdown/images, syntax-highlighted Code Editor (`⌘S`, **Run ▶**), and cross-platform Embedded Browser.
+  - **Document Preview, Code Editor & Embedded Browser**: visual PDFKit pages, DOCX/XLSX/PPTX/Markdown/images, syntax-highlighted Code Editor (`⌘S`, **Run ▶**), clickable `http://localhost:...` links opening directly in the cross-platform Embedded Browser, and `↑` / `↓` prompt history in the composer.
 - **Human-in-the-Loop Approvals, Automations & Desktop Integration**
   - Inline approval cards, **Approvals Inbox** with live countdowns, local **Automations** scheduler (read-only sandboxed), **System Tray** quick actions, and macOS **`⌥Space`** global summon hotkey.
   - Built-in **Onboarding & Help Center** (`?` button) with guide, shortcuts, and ready-to-try demo prompts.

@@ -200,9 +200,9 @@ class _HelpDialogState extends State<_HelpDialog> {
       ),
       (
         icon: Icons.auto_stories_outlined,
-        title: '5. MATE Skills Manager & Live Skill Badges',
+        title: '5. Create, Edit & Delete Agents (AI Helper) + MATE Skills',
         body:
-            'Open Skills in the left sidebar to create, AI-generate, edit, or install skills from the MATE Catalog. New skills auto-assign to your active agent (or click Assign to link any workspace agent). When an agent loads a skill during chat, a "Used skill: …" badge appears inline.',
+            'Workspace admins can click "+" next to AGENTS (or use Command Palette ⌘K / Ctrl+K → "Create new agent") to draft an agent with the AI Helper, enable Local Tools, pick skills, and live-activate without restarting MATE. Click the tune icon on the selected agent to edit, reload, or delete it, or open Skills to manage SKILL.md and live skill badges.',
       ),
       (
         icon: Icons.terminal_rounded,
@@ -290,6 +290,7 @@ class _HelpDialogState extends State<_HelpDialog> {
       (key: '$mod,', desc: 'Open Settings (General, Connected Apps, Usage & Rate Limits)'),
       (key: '${mod}V', desc: 'Paste clipboard image or files directly into composer'),
       (key: '${mod}S', desc: 'Save edits in the right-side Code Editor'),
+      (key: '↑ / ↓', desc: 'Cycle previous prompts when the chat composer is empty'),
       (key: 'Enter', desc: 'Send message (Shift+Enter for a new line)'),
     ];
 

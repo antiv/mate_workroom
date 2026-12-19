@@ -18,6 +18,7 @@ import 'package:mate_desktop/core/storage/local_settings_storage.dart';
 import 'package:mate_desktop/core/update/update_checker.dart';
 import 'package:mate_desktop/features/approvals/approvals_inbox_view.dart';
 import 'package:mate_desktop/features/chat/chat_providers.dart';
+import 'package:mate_desktop/features/chat/chat_screen.dart';
 import 'package:mate_desktop/features/notifications/notifications_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -627,6 +628,29 @@ void main() {
       // Cancel while the server is silent/stalled — must complete promptly.
       await sub.cancel().timeout(const Duration(milliseconds: 200));
       expect(upstreamCancelled, isTrue);
+    });
+
+    test('linkifyMarkdownUrls converts bare/bold/inline-code localhost URLs',
+        () {
+      expect(
+        linkifyMarkdownUrls('Server: Pokrenut na **http://localhost:5173/**'),
+        'Server: Pokrenut na **[http://localhost:5173/](http://localhost:5173/)**',
+      );
+      expect(
+        linkifyMarkdownUrls('Open `http://127.0.0.1:8000/api` now.'),
+        'Open [`http://127.0.0.1:8000/api`](http://127.0.0.1:8000/api) now.',
+      );
+      expect(
+        linkifyMarkdownUrls('Visit http://localhost:5173/docs.'),
+        'Visit [http://localhost:5173/docs](http://localhost:5173/docs).',
+      );
+      // Existing markdown links and fenced code blocks stay untouched.
+      expect(
+        linkifyMarkdownUrls('[App](http://localhost:5173/)'),
+        '[App](http://localhost:5173/)',
+      );
+      const fenced = '```bash\ncurl -s http://localhost:5173/\n```';
+      expect(linkifyMarkdownUrls(fenced), fenced);
     });
   });
 }
