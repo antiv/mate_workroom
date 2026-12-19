@@ -59,7 +59,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
-  final _inputFocusNode = FocusNode();
+  late final FocusNode _inputFocusNode =
+      FocusNode(onKeyEvent: _handleComposerArrowKeys);
+  final List<String> _sentHistory = [];
+  int _historyIndex = -1;
+  String _historyDraftBeforeBrowse = '';
   bool _sidebarOpen = true;
   bool _showingInbox = false;
   bool _showingAutomations = false;
@@ -139,12 +143,120 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final text = overrideText ?? _inputController.text;
     final hasAttachments = ref.read(chatProvider).pendingAttachments.isNotEmpty;
     if (text.trim().isEmpty && !hasAttachments) return;
+    final trimmed = text.trim();
+    if (trimmed.isNotEmpty &&
+        (_sentHistory.isEmpty || _sentHistory.last != trimmed)) {
+      _sentHistory.add(trimmed);
+      if (_sentHistory.length > 50) {
+        _sentHistory.removeAt(0);
+      }
+    }
+    _historyIndex = -1;
+    _historyDraftBeforeBrowse = '';
     if (overrideText == null) {
       _inputController.clear();
     }
     ref.read(chatProvider.notifier).sendMessage(text);
     _scrollToBottom();
     _inputFocusNode.requestFocus();
+  }
+
+  List<String> _promptHistory() {
+    final merged = <String>[];
+    void addUnique(String raw) {
+      final t = raw.trim();
+      if (t.isEmpty) return;
+      if (merged.isEmpty || merged.last != t) {
+        merged.add(t);
+      }
+    }
+
+    for (final s in _sentHistory) {
+      addUnique(s);
+    }
+    for (final m in ref.read(chatProvider).messages) {
+      if (m.role == 'user') {
+        addUnique(m.text);
+      }
+    }
+    return merged;
+  }
+
+  void _applyComposerText(String text) {
+    _inputController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    ref.read(chatProvider.notifier).setDraft(text);
+    _updateMentionSuggestions(text);
+  }
+
+  bool _navigatePromptHistory({required bool older}) {
+    final history = _promptHistory();
+    if (history.isEmpty) return false;
+
+    if (older) {
+      if (_historyIndex == -1) {
+        // Only enter history browsing when the input field is empty.
+        if (_inputController.text.isNotEmpty) return false;
+        _historyDraftBeforeBrowse = _inputController.text;
+        _historyIndex = history.length - 1;
+        _applyComposerText(history[_historyIndex]);
+        return true;
+      }
+      if (_historyIndex > 0) {
+        _historyIndex--;
+        _applyComposerText(history[_historyIndex]);
+      }
+      return true;
+    } else {
+      if (_historyIndex == -1) return false;
+      if (_historyIndex < history.length - 1) {
+        _historyIndex++;
+        _applyComposerText(history[_historyIndex]);
+      } else {
+        _historyIndex = -1;
+        _applyComposerText(_historyDraftBeforeBrowse);
+      }
+      return true;
+    }
+  }
+
+  KeyEventResult _handleComposerArrowKeys(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.arrowUp &&
+        key != LogicalKeyboardKey.arrowDown) {
+      return KeyEventResult.ignored;
+    }
+    final hw = HardwareKeyboard.instance;
+    if (hw.isShiftPressed ||
+        hw.isControlPressed ||
+        hw.isMetaPressed ||
+        hw.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+
+    if (_mentionMatches.isNotEmpty) {
+      setState(() {
+        if (key == LogicalKeyboardKey.arrowDown) {
+          _mentionSelectedIndex =
+              (_mentionSelectedIndex + 1) % _mentionMatches.length;
+        } else {
+          _mentionSelectedIndex =
+              (_mentionSelectedIndex - 1 + _mentionMatches.length) %
+                  _mentionMatches.length;
+        }
+      });
+      return KeyEventResult.handled;
+    }
+
+    final handled = _navigatePromptHistory(
+      older: key == LogicalKeyboardKey.arrowUp,
+    );
+    return handled ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
   Future<void> _attachPaths(Iterable<String> paths) async {
@@ -518,6 +630,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final draftKey = chat.currentDraftKey;
     if (draftKey != _lastDraftKey) {
       _lastDraftKey = draftKey;
+      _historyIndex = -1;
+      _historyDraftBeforeBrowse = '';
       final restored = chat.currentDraft;
       if (_inputController.text != restored) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1670,28 +1784,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   }
                                 },
                                 const SingleActivator(
-                                    LogicalKeyboardKey.arrowDown): () {
-                                  if (_mentionMatches.isNotEmpty) {
-                                    setState(() {
-                                      _mentionSelectedIndex =
-                                          (_mentionSelectedIndex + 1) %
-                                              _mentionMatches.length;
-                                    });
-                                  }
-                                },
-                                const SingleActivator(
-                                    LogicalKeyboardKey.arrowUp): () {
-                                  if (_mentionMatches.isNotEmpty) {
-                                    setState(() {
-                                      _mentionSelectedIndex =
-                                          (_mentionSelectedIndex -
-                                                  1 +
-                                                  _mentionMatches.length) %
-                                              _mentionMatches.length;
-                                    });
-                                  }
-                                },
-                                const SingleActivator(
                                     LogicalKeyboardKey.escape): () {
                                   if (_mentionMatches.isNotEmpty) {
                                     setState(() {
@@ -1712,6 +1804,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 enabled: chat.selectedAgent != null &&
                                     !chat.isStreaming,
                                 onChanged: (val) {
+                                  _historyIndex = -1;
                                   chatNotifier.setDraft(val);
                                   _updateMentionSuggestions(val);
                                 },

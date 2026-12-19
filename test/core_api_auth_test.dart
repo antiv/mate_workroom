@@ -605,5 +605,28 @@ void main() {
       );
       expect(await client.getUserRateLimitStatus('member@corp.com'), isNull);
     });
+
+    test('parseSseByteStream cancels immediately on a stalled stream',
+        () async {
+      final rawBytes = StreamController<List<int>>();
+      var upstreamCancelled = false;
+      rawBytes.onCancel = () {
+        upstreamCancelled = true;
+      };
+
+      final received = <ChatEvent>[];
+      final sub = parseSseByteStream(rawBytes.stream).listen(received.add);
+
+      rawBytes.add(utf8.encode(
+        'data: {"content":{"role":"model","parts":[{"text":"hi"}]},"partial":true}\n\n',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(received, hasLength(1));
+      expect(received.first.text, 'hi');
+
+      // Cancel while the server is silent/stalled — must complete promptly.
+      await sub.cancel().timeout(const Duration(milliseconds: 200));
+      expect(upstreamCancelled, isTrue);
+    });
   });
 }

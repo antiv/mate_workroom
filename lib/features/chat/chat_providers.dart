@@ -237,6 +237,8 @@ class ChatState {
 
 class ChatNotifier extends Notifier<ChatState> {
   StreamSubscription<ChatEvent>? _activeStreamSub;
+  Completer<void>? _activeTurnCompleter;
+  int _streamGeneration = 0;
   String? _lastSentUserText;
 
   void setDraft(String text) {
@@ -873,9 +875,12 @@ class ChatNotifier extends Notifier<ChatState> {
     final confirmationCardsById = <String, InlineApprovalData>{};
     final seenServerToolCallIds = <String>{};
     final completer = Completer<void>();
+    final generation = ++_streamGeneration;
+    _activeTurnCompleter = completer;
 
     _activeStreamSub = stream.listen(
       (event) {
+        if (generation != _streamGeneration) return;
         if (!event.isPartial) {
           state = state.copyWith(
             sessionEvents: [...state.sessionEvents, event],
@@ -890,24 +895,26 @@ class ChatNotifier extends Notifier<ChatState> {
           state = state.copyWith(errorMessage: event.errorMessage);
         }
 
-        final lrtIds = event.longRunningToolIds.toSet();
-        for (final fc in event.functionCalls) {
-          if (fc.name == 'adk_request_confirmation') continue;
-          if (lrtIds.contains(fc.id)) continue;
-          if (seenServerToolCallIds.add(fc.id)) {
-            final skillSummary = _formatSkillToolCall(fc);
-            state = state.copyWith(
-              messages: [
-                ...state.messages,
-                ChatMessageItem(
-                  id: _nextId(),
-                  role: 'tool',
-                  text: skillSummary ?? 'Agent tool `${fc.name}`(${fc.args})',
-                  isToolEvent: true,
-                  alwaysShowToolEvent: skillSummary != null,
-                ),
-              ],
-            );
+        if (!event.isPartial) {
+          final lrtIds = event.longRunningToolIds.toSet();
+          for (final fc in event.functionCalls) {
+            if (fc.name == 'adk_request_confirmation') continue;
+            if (lrtIds.contains(fc.id)) continue;
+            if (seenServerToolCallIds.add(fc.id)) {
+              final skillSummary = _formatSkillToolCall(fc);
+              state = state.copyWith(
+                messages: [
+                  ...state.messages,
+                  ChatMessageItem(
+                    id: _nextId(),
+                    role: 'tool',
+                    text: skillSummary ?? 'Agent tool `${fc.name}`(${fc.args})',
+                    isToolEvent: true,
+                    alwaysShowToolEvent: skillSummary != null,
+                  ),
+                ],
+              );
+            }
           }
         }
 
@@ -952,6 +959,10 @@ class ChatNotifier extends Notifier<ChatState> {
         }
       },
       onError: (Object error, StackTrace stackTrace) {
+        if (generation != _streamGeneration) {
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
         String message = error.toString();
         if (error is ForbiddenException &&
             ref.read(localToolsProvider).enabled) {
@@ -973,6 +984,10 @@ class ChatNotifier extends Notifier<ChatState> {
         if (!completer.isCompleted) completer.complete();
       },
       onDone: () {
+        if (generation != _streamGeneration) {
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
         _finalizeAssistantMessage(
           assistantMsgId,
           buffer.toString(),
@@ -1001,6 +1016,10 @@ class ChatNotifier extends Notifier<ChatState> {
     );
 
     await completer.future;
+
+    if (generation != _streamGeneration) {
+      return;
+    }
 
     final pendingCalls = pendingCallsById.values.toList(growable: false);
 
@@ -1219,8 +1238,30 @@ class ChatNotifier extends Notifier<ChatState> {
   }
 
   Future<void> _cancelStream() async {
-    await _activeStreamSub?.cancel();
+    _streamGeneration++;
+    final sub = _activeStreamSub;
     _activeStreamSub = null;
+    final completer = _activeTurnCompleter;
+    _activeTurnCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+    if (sub != null) {
+      // Never block UI actions (Stop, Switch Session, Switch Agent) waiting
+      // for a stalled HTTP stream subscription to unwind.
+      unawaited(sub.cancel().catchError((_) {}));
+    }
+    final hasStreamingMsg = state.messages.any((m) => m.isStreaming);
+    if (state.isStreaming || hasStreamingMsg) {
+      state = state.copyWith(
+        isStreaming: false,
+        messages: hasStreamingMsg
+            ? state.messages
+                .map((m) => m.isStreaming ? m.copyWith(isStreaming: false) : m)
+                .toList(growable: false)
+            : state.messages,
+      );
+    }
   }
 
   List<ChatMessageItem> _eventsToMessages(

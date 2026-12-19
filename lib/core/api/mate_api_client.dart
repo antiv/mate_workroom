@@ -642,7 +642,7 @@ class MateApiClient {
     required List<Map<String, dynamic>> parts,
     List<ClientToolDeclaration>? clientTools,
     bool streaming = true,
-  }) async* {
+  }) {
     final payload = <String, dynamic>{
       'app_name': appName,
       'user_id': userId,
@@ -656,40 +656,111 @@ class MateApiClient {
         'client_tools': clientTools.map((t) => t.toJson()).toList(growable: false),
     };
 
-    var tokens = await _requireTokens();
-    var response = await _sendSseRequest(payload, tokens.accessToken);
+    final controller = StreamController<ChatEvent>();
+    // Use a dedicated HTTP client per SSE request (when not using an injected
+    // test client) so cancelling the stream immediately closes the TCP socket
+    // instead of blocking until the server emits another chunk.
+    final sseClient = _ownsClient ? http.Client() : _httpClient;
+    final closeSseClient = _ownsClient;
+    var cancelled = false;
+    var clientClosed = false;
+    StreamSubscription<ChatEvent>? innerSub;
 
-    if (response.statusCode == 401) {
-      // Drain the 401 body before retrying.
-      await response.stream.drain<void>();
-      tokens = await _refreshTokensSingleFlight(failedAccessToken: tokens.accessToken);
-      response = await _sendSseRequest(payload, tokens.accessToken);
+    void closeDedicatedClient() {
+      if (closeSseClient && !clientClosed) {
+        clientClosed = true;
+        sseClient.close();
+      }
     }
 
-    if (response.statusCode == 401) {
-      final body = await response.stream.bytesToString();
-      await _handleSessionExpired();
-      throw UnauthorizedException(body: body);
-    }
+    controller.onListen = () {
+      () async {
+        try {
+          var tokens = await _requireTokens();
+          if (cancelled) return;
+          var response =
+              await _sendSseRequest(payload, tokens.accessToken, client: sseClient);
+          if (cancelled) return;
 
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final body = await response.stream.bytesToString();
-      throw _buildException(response.statusCode, body);
-    }
+          if (response.statusCode == 401) {
+            await response.stream.drain<void>();
+            if (cancelled) return;
+            tokens = await _refreshTokensSingleFlight(
+              failedAccessToken: tokens.accessToken,
+            );
+            if (cancelled) return;
+            response = await _sendSseRequest(
+              payload,
+              tokens.accessToken,
+              client: sseClient,
+            );
+            if (cancelled) return;
+          }
 
-    yield* parseSseByteStream(response.stream);
+          if (response.statusCode == 401) {
+            final body = await response.stream.bytesToString();
+            await _handleSessionExpired();
+            throw UnauthorizedException(body: body);
+          }
+
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            final body = await response.stream.bytesToString();
+            throw _buildException(response.statusCode, body);
+          }
+
+          innerSub = parseSseByteStream(response.stream).listen(
+            (event) {
+              if (!cancelled && !controller.isClosed) {
+                controller.add(event);
+              }
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!cancelled && !controller.isClosed) {
+                controller.addError(error, stackTrace);
+              }
+            },
+            onDone: () {
+              closeDedicatedClient();
+              if (!controller.isClosed) {
+                controller.close();
+              }
+            },
+            cancelOnError: true,
+          );
+        } catch (error, stackTrace) {
+          closeDedicatedClient();
+          if (!cancelled && !controller.isClosed) {
+            controller.addError(error, stackTrace);
+            await controller.close();
+          }
+        }
+      }();
+    };
+
+    controller.onCancel = () {
+      cancelled = true;
+      final sub = innerSub;
+      innerSub = null;
+      if (sub != null) {
+        unawaited(sub.cancel().catchError((_) {}));
+      }
+      closeDedicatedClient();
+    };
+
+    return controller.stream;
   }
 
   Future<http.StreamedResponse> _sendSseRequest(
     Map<String, dynamic> payload,
-    String accessToken,
-  ) {
+    String accessToken, {
+    http.Client? client,
+  }) {
     final request = http.Request('POST', _resolve('/run_sse'))
       ..headers.addAll(_authHeaders(accessToken))
       ..headers['Accept'] = 'text/event-stream'
       ..headers['Content-Type'] = 'application/json'
       ..body = jsonEncode(payload);
-    return _httpClient.send(request);
+    return (client ?? _httpClient).send(request);
   }
 
   Future<void> revokeToken() async {
