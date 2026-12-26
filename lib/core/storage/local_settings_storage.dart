@@ -26,6 +26,7 @@ class LocalSettingsStorage {
   static const _showToolCallsKey = 'mate_show_tool_calls';
   static const _hasSeenOnboardingKey = 'mate_has_seen_onboarding';
   static const _automationsKey = 'mate_local_automations';
+  static const _localKnowledgeFoldersKey = 'mate_local_knowledge_folders';
 
   Future<List<ServerProfile>> getServerProfiles() async {
     final prefs = await SharedPreferences.getInstance();
@@ -342,5 +343,33 @@ class LocalSettingsStorage {
       _mcpServersKey,
       jsonEncode(servers.map((s) => s.toJson()).toList(growable: false)),
     );
+  }
+
+  /// Persists explicit opt-in mappings from `serverId:sourceId` -> local folder path.
+  Future<Map<String, String>> getLocalKnowledgeFolders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_localKnowledgeFoldersKey);
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  Future<void> setLocalKnowledgeFolder(String key, String folderPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = Map<String, String>.from(await getLocalKnowledgeFolders());
+    map[key] = folderPath;
+    await prefs.setString(_localKnowledgeFoldersKey, jsonEncode(map));
+  }
+
+  Future<void> removeLocalKnowledgeFolder(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = Map<String, String>.from(await getLocalKnowledgeFolders());
+    map.remove(key);
+    await prefs.setString(_localKnowledgeFoldersKey, jsonEncode(map));
   }
 }

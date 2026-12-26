@@ -114,11 +114,15 @@ class _AutomationsViewState extends ConsumerState<AutomationsView> {
             children: [
               Icon(Icons.schedule_rounded, size: 18, color: mate.accent),
               const SizedBox(width: 10),
-              Text(
-                'Local Automations',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: mate.textPrimary,
+              Flexible(
+                child: Text(
+                  'Local Automations',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: mate.textPrimary,
+                  ),
                 ),
               ),
               if (state.enabledCount > 0) ...[
@@ -236,6 +240,7 @@ class _AutomationsViewState extends ConsumerState<AutomationsView> {
                               DropdownButtonFormField<String>(
                                 initialValue: effectiveAgent,
                                 isDense: true,
+                                isExpanded: true,
                                 decoration: const InputDecoration(
                                   labelText: 'Agent',
                                 ),
@@ -243,7 +248,11 @@ class _AutomationsViewState extends ConsumerState<AutomationsView> {
                                   for (final a in chat.agents)
                                     DropdownMenuItem(
                                       value: a.name,
-                                      child: Text(a.name),
+                                      child: Text(
+                                        a.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                 ],
                                 onChanged: (val) =>
@@ -320,13 +329,16 @@ class _AutomationsViewState extends ConsumerState<AutomationsView> {
                                 ],
                               ),
                             const SizedBox(height: 8),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              title: const Text('Show desktop notification'),
-                              value: _notifyOnComplete,
-                              onChanged: (v) =>
-                                  setState(() => _notifyOnComplete = v),
+                            Material(
+                              type: MaterialType.transparency,
+                              child: SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text('Show desktop notification'),
+                                value: _notifyOnComplete,
+                                onChanged: (v) =>
+                                    setState(() => _notifyOnComplete = v),
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Align(
@@ -494,6 +506,58 @@ class _AutomationCard extends StatelessWidget {
             Text(
               'Last run failed: ${item.lastError}',
               style: theme.textTheme.labelSmall?.copyWith(color: mate.danger),
+            ),
+          ] else if (item.isWaitingForApproval) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onOpenLastChat,
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade700.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.amber.shade700.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.verified_user_outlined,
+                      size: 16,
+                      color: Colors.amber.shade700,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Waiting for approval · ${item.waitingApprovalTool}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: mate.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (onOpenLastChat != null) ...[
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: onOpenLastChat,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Review in chat'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ] else if (item.lastSummary != null) ...[
             const SizedBox(height: 8),

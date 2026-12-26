@@ -164,12 +164,18 @@ class DesktopShell with WindowListener, TrayListener {
       items.add(MenuItem.separator());
       items.add(MenuItem(key: 'quit', label: 'Quit MATE Workroom'));
 
+      final firstReason = pending
+          .map((r) => r.reason)
+          .whereType<String>()
+          .where((r) => r.isNotEmpty)
+          .firstOrNull;
+      final tooltipText = pending.isEmpty
+          ? 'MATE Workroom'
+          : (firstReason != null
+              ? 'MATE Workroom (${pending.length} pending — $firstReason)'
+              : 'MATE Workroom (${pending.length} pending)');
       await trayManager
-          .setToolTip(
-            pending.isEmpty
-                ? 'MATE Workroom'
-                : 'MATE Workroom (${pending.length} pending)',
-          )
+          .setToolTip(tooltipText)
           .timeout(const Duration(seconds: 2));
       await trayManager
           .setContextMenu(Menu(items: items))

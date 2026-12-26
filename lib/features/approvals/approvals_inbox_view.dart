@@ -314,6 +314,32 @@ class _InboxApprovalCardState extends State<_InboxApprovalCard> {
               ],
             ],
           ),
+          if (req.reason != null && req.reason!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: mate.accentSoft.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: mate.accent.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.gavel_rounded, size: 14, color: mate.accent),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Rule: ${req.reason!}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: mate.textPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),

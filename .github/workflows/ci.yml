@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  analyze-and-test:
+    name: Analyze & Unit/Widget Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+  contract-e2e:
+    name: MATE Server Contract E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - run: flutter pub get
+      - name: Start seeded MATE server container
+        run: |
+          docker run -d --name mate-contract -p 8000:8000 \
+            -e AUTH_PASSWORD=contract-test \
+            ghcr.io/antiv/mate:latest sh -c \
+            "python -m shared.contract_test.fake_model & \
+             python -m shared.contract_test.seed --model-url http://127.0.0.1:9000/v1 && \
+             exec python auth_server.py"
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              echo "MATE server healthy after $((i * 3))s"
+              break
+            fi
+            sleep 3
+          done
+          curl -fsS http://127.0.0.1:8000/api/client/info
+      - name: Run client contract E2E suite
+        env:
+          MATE_E2E_URL: http://127.0.0.1:8000
+          MATE_E2E_USERNAME: admin
+          MATE_E2E_PASSWORD: contract-test
+        run: flutter test test/integration/server_contract_e2e_test.dart
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker logs mate-contract || true
+      - name: Stop MATE server container
+        if: always()
+        run: docker rm -f mate-contract || true

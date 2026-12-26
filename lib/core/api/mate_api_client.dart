@@ -7,6 +7,9 @@ import '../auth/token_storage.dart';
 import '../models/approval_models.dart';
 import '../models/chat_models.dart';
 import '../models/server_models.dart';
+import '../../features/handoffs/handoff_models.dart';
+import '../../features/knowledge/knowledge_models.dart';
+import '../../features/memories/memory_models.dart';
 import 'api_exceptions.dart';
 import 'sse_client.dart';
 
@@ -128,6 +131,38 @@ class MateApiClient {
           .toList(growable: false);
     }
     return const [];
+  }
+
+  /// MATE 2.6+ paged session list:
+  /// `GET /dashboard/api/workroom/sessions?agent=...&q=...&offset=0&limit=20`.
+  /// Throws [NotFoundException] on servers predating 2.6.
+  Future<PagedSessionsResponse> listWorkroomSessions({
+    required String agent,
+    String userId = '',
+    String? query,
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final json = await _sendJson(
+      'GET',
+      '/dashboard/api/workroom/sessions',
+      queryParameters: {
+        'agent': agent,
+        if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        'offset': '$offset',
+        'limit': '$limit',
+      },
+    );
+    if (json is! Map<String, dynamic> || json['sessions'] is! List) {
+      throw const NotFoundException(
+        message: 'Paged workroom sessions route is not supported by this server.',
+      );
+    }
+    return PagedSessionsResponse.fromJson(
+      json,
+      agentName: agent,
+      userId: userId,
+    );
   }
 
   Future<SessionInfo> getSession({
@@ -257,6 +292,473 @@ class MateApiClient {
       },
     ) as Map<String, dynamic>;
     return ClientNotificationsResponse.fromJson(json);
+  }
+
+  /// Opens the live notifications SSE stream
+  /// (`GET /api/client/notifications/stream?since=...`, requires `operator_inbox`).
+  ///
+  /// Yields [NotificationsBatchEvent] on `event: notifications` and
+  /// [NotificationsStreamEndEvent] on `event: end` (with `next_since`).
+  /// Throws [ApiException] (e.g. `429` when `MAX_STREAMS` is reached) on HTTP error.
+  Stream<NotificationStreamEvent> streamNotifications({String? since}) {
+    final controller = StreamController<NotificationStreamEvent>();
+    StreamSubscription<SseFrame>? sseSub;
+    http.Client? streamClient;
+    var cancelled = false;
+
+    void closeStreamClient() {
+      final c = streamClient;
+      streamClient = null;
+      if (c != null) {
+        try {
+          c.close();
+        } catch (_) {}
+      }
+    }
+
+    Future<http.StreamedResponse> openRequest(
+      String accessToken,
+      http.Client client,
+    ) {
+      final uri = _resolve(
+        '/api/client/notifications/stream',
+        {if (since != null && since.isNotEmpty) 'since': since},
+      );
+      final req = http.Request('GET', uri)
+        ..headers.addAll(_authHeaders(accessToken))
+        ..headers['Accept'] = 'text/event-stream';
+      return client.send(req);
+    }
+
+    Future<void> start() async {
+      try {
+        var tokens = await _requireTokens();
+        if (cancelled) return;
+        final activeClient = _ownsClient ? http.Client() : _httpClient;
+        if (_ownsClient) {
+          streamClient = activeClient;
+        }
+
+        var response = await openRequest(tokens.accessToken, activeClient);
+        if (response.statusCode == 401) {
+          await response.stream.drain<void>();
+          tokens = await _refreshTokensSingleFlight(
+            failedAccessToken: tokens.accessToken,
+          );
+          if (cancelled) {
+            closeStreamClient();
+            return;
+          }
+          response = await openRequest(tokens.accessToken, activeClient);
+        }
+        if (response.statusCode == 401) {
+          final body = await response.stream.bytesToString();
+          await _handleSessionExpired();
+          throw UnauthorizedException(body: body);
+        }
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          final body = await response.stream.bytesToString();
+          throw _buildException(response.statusCode, body);
+        }
+        if (cancelled) {
+          closeStreamClient();
+          return;
+        }
+
+        sseSub = parseRawSseByteStream(response.stream).listen(
+          (frame) {
+            if (controller.isClosed) return;
+            try {
+              final decoded = jsonDecode(frame.data);
+              if (decoded is! Map<String, dynamic>) return;
+              if (frame.event == 'end') {
+                final next = (decoded['next_since'] as String?) ?? '';
+                controller.add(NotificationsStreamEndEvent(next));
+              } else {
+                controller.add(
+                  NotificationsBatchEvent(
+                    ClientNotificationsResponse.fromJson(decoded),
+                  ),
+                );
+              }
+            } catch (_) {
+              // Ignore malformed notification frame.
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            closeStreamClient();
+            if (!controller.isClosed) {
+              controller.addError(error, stackTrace);
+              controller.close();
+            }
+          },
+          onDone: () {
+            closeStreamClient();
+            if (!controller.isClosed) {
+              controller.close();
+            }
+          },
+          cancelOnError: true,
+        );
+      } catch (error, stackTrace) {
+        closeStreamClient();
+        if (!controller.isClosed) {
+          controller.addError(error, stackTrace);
+          controller.close();
+        }
+      }
+    }
+
+    controller.onListen = () => unawaited(start());
+    controller.onCancel = () {
+      cancelled = true;
+      final sub = sseSub;
+      sseSub = null;
+      if (sub != null) {
+        unawaited(sub.cancel().catchError((_) {}));
+      }
+      closeStreamClient();
+    };
+    return controller.stream;
+  }
+
+  /// Lists handed-over conversations (`GET /dashboard/api/handoffs`).
+  Future<HandoffsListResponse> listHandoffs({bool open = true}) async {
+    final json = await _sendJson(
+      'GET',
+      '/dashboard/api/handoffs',
+      queryParameters: {'open': open.toString()},
+    ) as Map<String, dynamic>;
+    return HandoffsListResponse.fromJson(json);
+  }
+
+  /// Loads one handed-over conversation and its events
+  /// (`GET /dashboard/api/handoffs/{id}`).
+  Future<HandoffDetailResponse> getHandoff(int id) async {
+    final json = await _sendJson('GET', '/dashboard/api/handoffs/$id')
+        as Map<String, dynamic>;
+    return HandoffDetailResponse.fromJson(json);
+  }
+
+  /// Takes a waiting handed-over conversation
+  /// (`POST /dashboard/api/handoffs/{id}/take`).
+  Future<HandoffItem> takeHandoff(int id) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/handoffs/$id/take',
+      body: const <String, dynamic>{},
+    ) as Map<String, dynamic>;
+    final raw = json['handoff'];
+    return HandoffItem.fromJson(
+      raw is Map<String, dynamic> ? raw : json,
+    );
+  }
+
+  /// Sends an operator answer to a taken conversation
+  /// (`POST /dashboard/api/handoffs/{id}/answer`).
+  Future<HandoffAnswerResponse> answerHandoff(int id, String text) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/handoffs/$id/answer',
+      body: {'text': text},
+    ) as Map<String, dynamic>;
+    return HandoffAnswerResponse.fromJson(json);
+  }
+
+  /// Hands a taken conversation back to the agent
+  /// (`POST /dashboard/api/handoffs/{id}/hand-back`).
+  Future<HandoffItem> handBackHandoff(int id) async {
+    final json = await _sendJson(
+      'POST',
+      '/dashboard/api/handoffs/$id/hand-back',
+      body: const <String, dynamic>{},
+    ) as Map<String, dynamic>;
+    final raw = json['handoff'];
+    return HandoffItem.fromJson(
+      raw is Map<String, dynamic> ? raw : json,
+    );
+  }
+
+  /// Lists the skills available to one root agent (`GET /api/client/skills?agent=`).
+  Future<List<AgentSkillInfo>> getAgentSkills(String agent) async {
+    if (agent.trim().isEmpty) return const [];
+    try {
+      final raw = await _sendJson(
+        'GET',
+        '/api/client/skills',
+        queryParameters: {'agent': agent},
+      );
+      if (raw is Map<String, dynamic> && raw['skills'] is List) {
+        return (raw['skills'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(AgentSkillInfo.fromJson)
+            .toList(growable: false);
+      }
+      return const [];
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 403) return const [];
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Lists stored agent memories for the signed-in user
+  /// (`GET /api/client/memories[?agent=...]`).
+  Future<List<AgentMemoryItem>> listMemories({String? agent}) async {
+    final json = await _sendJson(
+      'GET',
+      '/api/client/memories',
+      queryParameters: {
+        if (agent != null && agent.trim().isNotEmpty) 'agent': agent.trim(),
+      },
+    ) as Map<String, dynamic>;
+    final raw = json['memories'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(AgentMemoryItem.fromJson)
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// Deletes a single stored memory (`DELETE /api/client/memories/{id}`).
+  Future<int> deleteMemory(int id) async {
+    final json = await _sendJson('DELETE', '/api/client/memories/$id');
+    if (json is Map<String, dynamic>) {
+      return (json['deleted'] as num?)?.toInt() ?? 1;
+    }
+    return 1;
+  }
+
+  /// Deletes all memories for the signed-in user (optionally scoped to [agent])
+  /// (`DELETE /api/client/memories[?agent=...]`).
+  Future<int> deleteAllMemories({String? agent}) async {
+    final json = await _sendJson(
+      'DELETE',
+      '/api/client/memories',
+      queryParameters: {
+        if (agent != null && agent.trim().isNotEmpty) 'agent': agent.trim(),
+      },
+    );
+    if (json is Map<String, dynamic>) {
+      return (json['deleted'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+
+  /// Lists project Memory Blocks accessible to [agentName]
+  /// (`GET /dashboard/api/agents/{agent_name}/memory-blocks`).
+  Future<List<MemoryBlockItem>> listMemoryBlocks(
+    String agentName, {
+    String? labelSearch,
+    String? valueSearch,
+  }) async {
+    final encoded = Uri.encodeComponent(agentName);
+    final json = await _sendJson(
+      'GET',
+      '/dashboard/api/agents/$encoded/memory-blocks',
+      queryParameters: {
+        if (labelSearch != null && labelSearch.trim().isNotEmpty)
+          'label_search': labelSearch.trim(),
+        if (valueSearch != null && valueSearch.trim().isNotEmpty)
+          'value_search': valueSearch.trim(),
+      },
+    );
+    if (json is Map<String, dynamic>) {
+      if (json['success'] == false) {
+        final msg = (json['error'] as String?) ?? 'Failed to load memory blocks';
+        throw ApiException(statusCode: 400, message: msg);
+      }
+      final raw = json['blocks'];
+      if (raw is List) {
+        return raw
+            .whereType<Map<String, dynamic>>()
+            .map((m) => MemoryBlockItem.fromJson(m, agentName: agentName))
+            .toList(growable: false);
+      }
+    }
+    return const [];
+  }
+
+  /// Creates a Memory Block in [agentName]'s project
+  /// (`POST /dashboard/api/agents/{agent_name}/memory-blocks`).
+  Future<void> createMemoryBlock(
+    String agentName, {
+    required String label,
+    required String value,
+    String? description,
+    int? characterLimit,
+    bool readOnly = false,
+    bool preserveOnMigration = false,
+  }) async {
+    final encoded = Uri.encodeComponent(agentName);
+    final resp = await _sendForm(
+      'POST',
+      '/dashboard/api/agents/$encoded/memory-blocks',
+      fields: {
+        'label': label.trim(),
+        'value': value,
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        if (characterLimit != null && characterLimit > 0)
+          'character_limit': '$characterLimit',
+        'read_only': readOnly.toString(),
+        'preserve_on_migration': preserveOnMigration.toString(),
+      },
+    );
+    if (resp.body.isNotEmpty) {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic> && decoded['success'] == false) {
+        throw ApiException(
+          statusCode: 400,
+          message:
+              (decoded['error'] as String?) ?? 'Failed to create memory block',
+        );
+      }
+    }
+  }
+
+  /// Updates a Memory Block (`PUT /dashboard/api/agents/{agent_name}/memory-blocks/{block_id}`).
+  Future<void> updateMemoryBlock(
+    String agentName,
+    String blockId, {
+    required String value,
+    String? description,
+    int? characterLimit,
+    bool readOnly = false,
+    bool preserveOnMigration = false,
+  }) async {
+    final encodedAgent = Uri.encodeComponent(agentName);
+    final encodedId = Uri.encodeComponent(blockId);
+    final resp = await _sendForm(
+      'PUT',
+      '/dashboard/api/agents/$encodedAgent/memory-blocks/$encodedId',
+      fields: {
+        'value': value,
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        if (characterLimit != null && characterLimit > 0)
+          'character_limit': '$characterLimit',
+        'read_only': readOnly.toString(),
+        'preserve_on_migration': preserveOnMigration.toString(),
+      },
+    );
+    if (resp.body.isNotEmpty) {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic> && decoded['success'] == false) {
+        throw ApiException(
+          statusCode: 400,
+          message:
+              (decoded['error'] as String?) ?? 'Failed to update memory block',
+        );
+      }
+    }
+  }
+
+  /// Deletes a Memory Block (`DELETE /dashboard/api/agents/{agent_name}/memory-blocks/{block_id}`).
+  Future<void> deleteMemoryBlock(String agentName, String blockId) async {
+    final encodedAgent = Uri.encodeComponent(agentName);
+    final encodedId = Uri.encodeComponent(blockId);
+    final resp = await _sendRaw(
+      'DELETE',
+      '/dashboard/api/agents/$encodedAgent/memory-blocks/$encodedId',
+    );
+    if (resp.body.isNotEmpty) {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic> && decoded['success'] == false) {
+        throw ApiException(
+          statusCode: 400,
+          message:
+              (decoded['error'] as String?) ?? 'Failed to delete memory block',
+        );
+      }
+    }
+  }
+
+  /// Lists the user's own local-folder knowledge sources
+  /// (`GET /api/client/knowledge/sources[?agent=...]`).
+  Future<LocalKnowledgeSourcesResponse> listLocalKnowledgeSources({
+    String? agent,
+  }) async {
+    final json = await _sendJson(
+      'GET',
+      '/api/client/knowledge/sources',
+      queryParameters: {
+        if (agent != null && agent.trim().isNotEmpty) 'agent': agent.trim(),
+      },
+    ) as Map<String, dynamic>;
+    return LocalKnowledgeSourcesResponse.fromJson(json);
+  }
+
+  /// Creates a local-folder knowledge source in [agent]'s project
+  /// (`POST /api/client/knowledge/sources`).
+  Future<LocalKnowledgeSource> createLocalKnowledgeSource({
+    required String agent,
+    required String name,
+  }) async {
+    final json = await _sendJson(
+      'POST',
+      '/api/client/knowledge/sources',
+      body: {
+        'agent': agent,
+        'name': name,
+      },
+    ) as Map<String, dynamic>;
+    return LocalKnowledgeSource.fromJson(json);
+  }
+
+  /// Deletes a local-folder knowledge source
+  /// (`DELETE /api/client/knowledge/sources/{id}`).
+  Future<void> deleteLocalKnowledgeSource(int id) async {
+    await _sendRaw('DELETE', '/api/client/knowledge/sources/$id');
+  }
+
+  /// Sends the full folder manifest (`path` + sha256 `hash`) to compute diffs
+  /// (`POST /api/client/knowledge/sources/{id}/manifest`).
+  Future<KnowledgeManifestResult> syncLocalKnowledgeManifest(
+    int id,
+    List<KnowledgeManifestEntry> documents,
+  ) async {
+    final json = await _sendJson(
+      'POST',
+      '/api/client/knowledge/sources/$id/manifest',
+      body: {
+        'documents': documents.map((d) => d.toJson()).toList(growable: false),
+      },
+    ) as Map<String, dynamic>;
+    return KnowledgeManifestResult.fromJson(json);
+  }
+
+  /// Uploads a batch of changed/new documents (at most 20 per call)
+  /// (`PUT /api/client/knowledge/sources/{id}/documents`).
+  Future<KnowledgeDocumentsUploadResult> uploadLocalKnowledgeDocuments(
+    int id,
+    List<KnowledgeDocumentPayload> documents,
+  ) async {
+    final json = await _sendJson(
+      'PUT',
+      '/api/client/knowledge/sources/$id/documents',
+      body: {
+        'documents': documents.map((d) => d.toJson()).toList(growable: false),
+      },
+    ) as Map<String, dynamic>;
+    return KnowledgeDocumentsUploadResult.fromJson(json);
+  }
+
+  /// Requests sharing a folder source with the project or makes it private again
+  /// (`PUT /api/client/knowledge/sources/{id}/sharing`).
+  Future<LocalKnowledgeSource> setLocalKnowledgeSharing(
+    int id, {
+    required bool share,
+  }) async {
+    final json = await _sendJson(
+      'PUT',
+      '/api/client/knowledge/sources/$id/sharing',
+      body: {'share': share},
+    ) as Map<String, dynamic>;
+    return LocalKnowledgeSource.fromJson(json);
   }
 
   /// Fetches an agent's model, context window, compaction/cache config, and

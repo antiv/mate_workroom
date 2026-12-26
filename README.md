@@ -39,9 +39,20 @@ Standalone cross-platform desktop (macOS, Windows, Linux) and mobile-ready (iOS,
 - **Create, Edit & Delete Agents with AI Helper (`v1.8`)**
   - Workspace admins can create new root agents directly from the sidebar (`+` next to **AGENTS**) or via **Command Palette** (`⌘K` / `Ctrl+K` → *Create new agent*), and edit or delete the active agent (`tune` icon) — with an integrated **AI Agent Helper** (`POST /dashboard/api/agents/generate`) that drafts name, model, description, system instruction, and matching workspace skills.
   - Built-in **Allow Local Tools (`client_tools`)** toggle, safe **Delete** confirmation (with optional template folder cleanup), and automatic folder creation + live ADK reload (`create-folder` → `reinitialize`) so newly created agents are ready to chat immediately without restarting MATE.
-- **MATE Skills Manager & Inline Skill Visibility**
+- **Handed Over Inbox, Live Notifications & Operator Chat (`v1.9`)**
+  - Dedicated **Handed over** sidebar inbox (shown when `can_operate` is enabled on MATE 2.5+ servers) with waiting/taken/all views, conversation history, **Take**, operator replies (with clear `409` conflict, `422` guardrail block, and `not_delivered` platform refusal messages), and **Hand back to the agent**.
+  - Live SSE notification stream (`GET /api/client/notifications/stream`) with `event: end` reconnection and automatic 45s polling fallback on `429` or pre-2.5 servers.
+  - Distinct human **Operator** message styling (`customMetadata.mate_operator`) directly inside the user's own chat.
+- **MATE Skills Manager, `/skill` Autocomplete & Approval Rule Reasons (`v1.9`)**
   - Manage workspace skills directly in desktop (**Skills** sidebar view): browse/install from the built-in **MATE Catalog**, create/edit `SKILL.md` versions, **AI Generate** drafts, auto-assign new skills to your active agent, and assign/unassign skills across any workspace agent.
-  - Always-visible inline **`Used skill: <name>`** badges in chat whenever an agent invokes `load_skill`, `load_skill_resource`, or `run_skill_script`.
+  - Keyboard-navigable **`/skill`** autocomplete popup in the chat composer backed by `GET /api/client/skills?agent=` (works for all workspace members) and always-visible inline **`Used skill: <name>`** badges in chat.
+  - Inline approval cards and **Approvals Inbox** surface MATE `client_tool_rules` reasons (`mateAsk`) clearly before you approve or reject.
+- **Agent Memories & Opt-In Local Folder Knowledge Source (`v1.9`)**
+  - **Memories** view (`GET/DELETE /api/client/memories`) to inspect and delete stored agent facts and user profile items per agent or workspace-wide.
+  - **Local Folder Knowledge** view (`/api/client/knowledge/sources`) to opt in a local folder with explicit pre-upload consent, SHA-256 manifest diffing, batched uploads (UTF-8, Markdown, code, PDF, DOCX/XLSX/PPTX), and private vs. project-sharing controls.
+- **Paged Session List & Reliable Automations (`v1.9`)**
+  - Loads 20 sessions at a time via MATE 2.6's paged `/dashboard/api/workroom/sessions` route with infinite scroll and automatic `404` fallback for older servers, keeping the list in place when switching sessions.
+  - Scheduled **Automations** now report **`Waiting for approval`** with the pending tool name and link straight to the session when a tool requires confirmation.
 - **Interactive PTY Terminal, Editable Canvas & MCP Studio**
   - Multi-tab interactive **PTY Terminal** (`⌘J` / `Ctrl+J`) supporting macOS, Linux, PowerShell, and Windows CMD.
   - **Editable Canvas & Live Preview** (`⌘E` / `Ctrl+E`) for Markdown, HTML, SVG, Mermaid, and JSON.
@@ -62,7 +73,7 @@ Pre-built binaries are published on the [GitHub Releases](https://github.com/ant
 - **Windows** (`MATE-Workroom-windows-x64.zip`) — portable x64 bundle (extract & run `mate_desktop.exe`)
 - **Linux** (`MATE-Workroom-linux-x64.tar.gz`) — x64 bundle with Ayatana AppIndicator libs included
 
-Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs `flutter analyze` and `flutter test`, builds all three platforms, signs & notarizes macOS, and publishes the GitHub Release automatically.
+Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs `flutter analyze`, `flutter test`, and the live Docker **MATE Server Contract E2E** suite against `ghcr.io/antiv/mate:latest`, then builds all three platforms, signs & notarizes macOS, and publishes the GitHub Release automatically. Pull requests and `main` pushes also run [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Development
 

@@ -75,8 +75,13 @@ class ServerInfo {
 
   bool get supportsAppSignIn => features.contains('app_sign_in');
   bool get supportsClientTools => features.contains('client_tools');
+  bool get supportsClientToolRules => features.contains('client_tool_rules');
   bool get supportsNotifications => features.contains('notifications');
+  bool get supportsOperatorInbox => features.contains('operator_inbox');
   bool get supportsSessionContext => features.contains('session_context');
+  bool get supportsSkills => features.contains('skills');
+  bool get supportsMemories => features.contains('memories');
+  bool get supportsLocalKnowledge => features.contains('local_knowledge');
 
   factory ServerInfo.fromJson(Map<String, dynamic> json) {
     final rawFeatures = json['features'];
@@ -532,6 +537,24 @@ class AgentContextInfo {
       setupBreakdown: rawSetup is Map<String, dynamic>
           ? AgentSetupBreakdown.fromJson(rawSetup)
           : const AgentSetupBreakdown(),
+    );
+  }
+}
+
+/// Summary of an agent's skill from `GET /api/client/skills?agent=<name>`.
+class AgentSkillInfo {
+  const AgentSkillInfo({
+    required this.name,
+    this.description = '',
+  });
+
+  final String name;
+  final String description;
+
+  factory AgentSkillInfo.fromJson(Map<String, dynamic> json) {
+    return AgentSkillInfo(
+      name: (json['name'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
     );
   }
 }

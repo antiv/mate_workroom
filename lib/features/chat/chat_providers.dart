@@ -7,242 +7,17 @@ import '../../core/api/api_exceptions.dart';
 import '../../core/api/mate_api_client.dart';
 import '../../core/models/approval_models.dart';
 import '../../core/models/chat_models.dart';
-import '../../core/models/server_models.dart';
+import '../../platform/platform_capabilities.dart';
 import '../local_tools/local_tools_provider.dart';
 import '../local_tools/project_rules_service.dart';
 import '../notifications/notifications_provider.dart';
 import '../servers/server_providers.dart';
-import '../../platform/platform_capabilities.dart';
+import 'chat_event_parser.dart';
+import 'chat_state.dart';
 import 'document_preview_panel.dart';
 
-class InlineApprovalData {
-  const InlineApprovalData({
-    required this.callId,
-    required this.toolName,
-    required this.toolArgs,
-    this.status = 'pending', // 'pending' | 'approved' | 'rejected'
-  });
-
-  final String callId;
-  final String toolName;
-  final Map<String, dynamic> toolArgs;
-  final String status;
-
-  InlineApprovalData copyWith({String? status}) {
-    return InlineApprovalData(
-      callId: callId,
-      toolName: toolName,
-      toolArgs: toolArgs,
-      status: status ?? this.status,
-    );
-  }
-}
-
-class ChatMessageItem {
-  const ChatMessageItem({
-    required this.id,
-    required this.role,
-    required this.text,
-    this.author,
-    this.isStreaming = false,
-    this.isToolEvent = false,
-    this.alwaysShowToolEvent = false,
-    this.attachments = const [],
-    this.artifacts = const [],
-    this.inlineApproval,
-    this.localFilePath,
-    this.rating,
-  });
-
-  final String id;
-  final String role; // 'user', 'model', 'tool', 'approval'
-  final String text;
-  final String? author;
-  final bool isStreaming;
-  final bool isToolEvent;
-  final bool alwaysShowToolEvent;
-  final List<ChatAttachment> attachments;
-  final List<ArtifactRef> artifacts;
-  final InlineApprovalData? inlineApproval;
-  final String? localFilePath;
-  final String? rating; // 'up' | 'down' | null
-
-  /// Detects MATE 2.3 guardrail outcomes from assistant/tool message content.
-  String? get guardrailStatus {
-    final lower = text.toLowerCase();
-    if (lower.contains('guardrail triggered:') ||
-        lower.contains('blocked by guardrail')) {
-      return 'blocked';
-    }
-    if (lower.contains('[redacted') ||
-        (isToolEvent && lower.contains('redacted'))) {
-      return 'redacted';
-    }
-    return null;
-  }
-
-  ChatMessageItem copyWith({
-    String? text,
-    String? author,
-    bool? isStreaming,
-    List<ArtifactRef>? artifacts,
-    InlineApprovalData? inlineApproval,
-    String? localFilePath,
-    String? rating,
-  }) {
-    return ChatMessageItem(
-      id: id,
-      role: role,
-      text: text ?? this.text,
-      author: author ?? this.author,
-      isStreaming: isStreaming ?? this.isStreaming,
-      isToolEvent: isToolEvent,
-      alwaysShowToolEvent: alwaysShowToolEvent,
-      attachments: attachments,
-      artifacts: artifacts ?? this.artifacts,
-      inlineApproval: inlineApproval ?? this.inlineApproval,
-      localFilePath: localFilePath ?? this.localFilePath,
-      rating: rating ?? this.rating,
-    );
-  }
-}
-
-class ChatState {
-  const ChatState({
-    this.isLoadingPalette = false,
-    this.agents = const [],
-    this.selectedAgent,
-    this.isLoadingSessions = false,
-    this.loadingSessionId,
-    this.sessions = const [],
-    this.selectedSession,
-    this.sessionEvents = const [],
-    this.detectedModelName,
-    this.agentContext,
-    this.messages = const [],
-    this.pendingAttachments = const [],
-    this.isStreaming = false,
-    this.prototypeClientToolEnabled = false,
-    this.showToolCalls = false,
-    this.activePreview,
-    this.errorMessage,
-    this.lastFailedMessage,
-    this.drafts = const {},
-  });
-
-  final bool isLoadingPalette;
-  final List<AgentInfo> agents;
-  final AgentInfo? selectedAgent;
-  final bool isLoadingSessions;
-  final String? loadingSessionId;
-  final List<SessionInfo> sessions;
-  final SessionInfo? selectedSession;
-
-  bool get isLoadingSession => loadingSessionId != null;
-  final List<ChatEvent> sessionEvents;
-  final String? detectedModelName;
-  final AgentContextInfo? agentContext;
-  final List<ChatMessageItem> messages;
-  final List<ChatAttachment> pendingAttachments;
-  final bool isStreaming;
-  final bool prototypeClientToolEnabled;
-  final bool showToolCalls;
-  final DocumentPreviewRequest? activePreview;
-  final String? errorMessage;
-  final String? lastFailedMessage;
-  final Map<String, String> drafts;
-
-  String get currentDraftKey =>
-      '${selectedAgent?.name ?? ''}::${selectedSession?.id ?? 'new'}';
-
-  String get currentDraft => drafts[currentDraftKey] ?? '';
-
-  List<ChatMessageItem> get visibleMessages {
-    if (showToolCalls) return messages;
-    return messages
-        .where((m) =>
-            !m.isToolEvent || m.localFilePath != null || m.alwaysShowToolEvent)
-        .toList(growable: false);
-  }
-
-  /// Deduplicated list of all artifacts generated in the current session,
-  /// keeping the latest version of each file name.
-  List<ArtifactRef> get sessionArtifacts {
-    final byName = <String, ArtifactRef>{};
-    for (final m in messages) {
-      for (final a in m.artifacts) {
-        final prev = byName[a.name];
-        if (prev == null || a.version >= prev.version) {
-          byName[a.name] = a;
-        }
-      }
-    }
-    return byName.values.toList(growable: false);
-  }
-
-  ChatState copyWith({
-    bool? isLoadingPalette,
-    List<AgentInfo>? agents,
-    AgentInfo? selectedAgent,
-    bool? isLoadingSessions,
-    String? loadingSessionId,
-    List<SessionInfo>? sessions,
-    SessionInfo? selectedSession,
-    List<ChatEvent>? sessionEvents,
-    String? detectedModelName,
-    AgentContextInfo? agentContext,
-    List<ChatMessageItem>? messages,
-    List<ChatAttachment>? pendingAttachments,
-    bool? isStreaming,
-    bool? prototypeClientToolEnabled,
-    bool? showToolCalls,
-    DocumentPreviewRequest? activePreview,
-    String? errorMessage,
-    String? lastFailedMessage,
-    Map<String, String>? drafts,
-    bool clearError = false,
-    bool clearLastFailed = false,
-    bool clearSelectedSession = false,
-    bool clearLoadingSession = false,
-    bool clearDetectedModel = false,
-    bool clearAgentContext = false,
-    bool clearPreview = false,
-  }) {
-    return ChatState(
-      isLoadingPalette: isLoadingPalette ?? this.isLoadingPalette,
-      agents: agents ?? this.agents,
-      selectedAgent: selectedAgent ?? this.selectedAgent,
-      isLoadingSessions: isLoadingSessions ?? this.isLoadingSessions,
-      loadingSessionId: clearLoadingSession
-          ? null
-          : (loadingSessionId ?? this.loadingSessionId),
-      sessions: sessions ?? this.sessions,
-      selectedSession: clearSelectedSession
-          ? null
-          : (selectedSession ?? this.selectedSession),
-      sessionEvents: sessionEvents ?? this.sessionEvents,
-      detectedModelName: clearDetectedModel
-          ? null
-          : (detectedModelName ?? this.detectedModelName),
-      agentContext: clearAgentContext
-          ? null
-          : (agentContext ?? this.agentContext),
-      messages: messages ?? this.messages,
-      pendingAttachments: pendingAttachments ?? this.pendingAttachments,
-      isStreaming: isStreaming ?? this.isStreaming,
-      prototypeClientToolEnabled:
-          prototypeClientToolEnabled ?? this.prototypeClientToolEnabled,
-      showToolCalls: showToolCalls ?? this.showToolCalls,
-      activePreview:
-          clearPreview ? null : (activePreview ?? this.activePreview),
-      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      lastFailedMessage: clearLastFailed
-          ? null
-          : (lastFailedMessage ?? this.lastFailedMessage),
-      drafts: drafts ?? this.drafts,
-    );
-  }
-}
+export 'chat_event_parser.dart';
+export 'chat_state.dart';
 
 class ChatNotifier extends Notifier<ChatState> {
   StreamSubscription<ChatEvent>? _activeStreamSub;
@@ -250,6 +25,22 @@ class ChatNotifier extends Notifier<ChatState> {
   int _streamGeneration = 0;
   int _openSessionGeneration = 0;
   String? _lastSentUserText;
+  int _msgSeq = 0;
+  final Set<String> _serversWithoutPagedSessions = {};
+
+  static const int sessionsPageSize = 20;
+
+  @override
+  ChatState build() {
+    final auth = ref.watch(authProvider);
+    ref.onDispose(() {
+      _activeStreamSub?.cancel();
+    });
+    if (auth.isConnected) {
+      Future.microtask(_initChat);
+    }
+    return const ChatState();
+  }
 
   void setDraft(String text) {
     final key = state.currentDraftKey;
@@ -273,25 +64,15 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(clearError: true, clearLastFailed: true);
     await sendMessage(failed);
   }
-  int _msgSeq = 0;
-
-  @override
-  ChatState build() {
-    final auth = ref.watch(authProvider);
-    ref.onDispose(() {
-      _activeStreamSub?.cancel();
-    });
-    if (auth.isConnected) {
-      Future.microtask(_initChat);
-    }
-    return const ChatState();
-  }
 
   Future<void> _initChat() async {
     final showTools =
         await ref.read(localSettingsProvider).getShowToolCalls();
+    if (!ref.mounted) return;
     state = state.copyWith(showToolCalls: showTools);
-    await loadPalette();
+    if (state.agents.isEmpty && !state.isLoadingPalette) {
+      await loadPalette();
+    }
   }
 
   Future<void> setShowToolCalls(bool show) async {
@@ -332,7 +113,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
   Future<void> loadPalette() async {
     final client = _client;
-    if (client == null) return;
+    if (client == null || state.isLoadingPalette) return;
 
     state = state.copyWith(isLoadingPalette: true, clearError: true);
     try {
@@ -365,18 +146,17 @@ class ChatNotifier extends Notifier<ChatState> {
             .setLastAgent(nextAgent.name, serverId: _serverId);
       }
 
+      final agentChanged = nextAgent?.name != currentAgent?.name;
       state = state.copyWith(
         isLoadingPalette: false,
         agents: filteredAgents,
         selectedAgent: nextAgent,
-        clearSelectedSession: nextAgent?.name != currentAgent?.name,
-        clearDetectedModel: nextAgent?.name != currentAgent?.name,
-        clearAgentContext: nextAgent?.name != currentAgent?.name,
-        sessionEvents: nextAgent?.name != currentAgent?.name
-            ? const []
-            : state.sessionEvents,
-        messages:
-            nextAgent?.name != currentAgent?.name ? const [] : state.messages,
+        clearSelectedSession: agentChanged,
+        clearDetectedModel: agentChanged,
+        clearAgentContext: agentChanged,
+        agentSkills: agentChanged ? const [] : state.agentSkills,
+        sessionEvents: agentChanged ? const [] : state.sessionEvents,
+        messages: agentChanged ? const [] : state.messages,
       );
 
       if (nextAgent != null) {
@@ -387,6 +167,7 @@ class ChatNotifier extends Notifier<ChatState> {
               ),
         );
         unawaited(_loadAgentContext(nextAgent.name));
+        unawaited(_loadAgentSkills(nextAgent.name));
         await loadSessionsForAgent(nextAgent.name);
       }
     } catch (e) {
@@ -407,10 +188,14 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(
       selectedAgent: agent,
       sessions: const [],
+      sessionsTotal: 0,
+      hasMoreSessions: false,
+      isLoadingMoreSessions: false,
       clearSelectedSession: true,
       clearLoadingSession: true,
       clearDetectedModel: true,
       clearAgentContext: true,
+      agentSkills: const [],
       sessionEvents: const [],
       messages: const [],
       pendingAttachments: const [],
@@ -423,13 +208,34 @@ class ChatNotifier extends Notifier<ChatState> {
           ),
     );
     unawaited(_loadAgentContext(agent.name));
+    unawaited(_loadAgentSkills(agent.name));
     await loadSessionsForAgent(agent.name);
   }
 
   Future<void> reloadActiveAgentContext() async {
     final agent = state.selectedAgent;
     if (agent != null) {
-      await _loadAgentContext(agent.name);
+      await Future.wait([
+        _loadAgentContext(agent.name),
+        _loadAgentSkills(agent.name),
+      ]);
+    }
+  }
+
+  Future<void> _loadAgentSkills(String agentName) async {
+    final client = _client;
+    if (client == null) return;
+    final serverInfo = ref.read(authProvider).serverInfo;
+    if (serverInfo != null && !serverInfo.supportsSkills) {
+      if (state.selectedAgent?.name == agentName &&
+          state.agentSkills.isNotEmpty) {
+        state = state.copyWith(agentSkills: const []);
+      }
+      return;
+    }
+    final skills = await client.getAgentSkills(agentName);
+    if (state.selectedAgent?.name == agentName) {
+      state = state.copyWith(agentSkills: skills);
     }
   }
 
@@ -442,10 +248,9 @@ class ChatNotifier extends Notifier<ChatState> {
       if (ctx != null && state.selectedAgent?.name == agentName) {
         state = state.copyWith(
           agentContext: ctx,
-          detectedModelName:
-              (ctx.model != null && ctx.model!.isNotEmpty)
-                  ? ctx.model
-                  : state.detectedModelName,
+          detectedModelName: (ctx.model != null && ctx.model!.isNotEmpty)
+              ? ctx.model
+              : state.detectedModelName,
         );
         return;
       }
@@ -478,28 +283,122 @@ class ChatNotifier extends Notifier<ChatState> {
     }
   }
 
-  Future<void> loadSessionsForAgent(String agentName) async {
+  Future<void> loadSessionsForAgent(
+    String agentName, {
+    String? query,
+  }) async {
     final client = _client;
     final userId = _userId;
     if (client == null || userId == null) return;
 
-    state = state.copyWith(isLoadingSessions: true, clearError: true);
+    final serverKey = _serverId ?? client.baseUri.toString();
+    final trimmedQuery = (query ?? '').trim();
+    state = state.copyWith(
+      isLoadingSessions: true,
+      isLoadingMoreSessions: false,
+      sessionsQuery: trimmedQuery,
+      clearError: true,
+    );
+
+    if (!_serversWithoutPagedSessions.contains(serverKey)) {
+      try {
+        final paged = await client.listWorkroomSessions(
+          agent: agentName,
+          userId: userId,
+          query: trimmedQuery.isEmpty ? null : trimmedQuery,
+          offset: 0,
+          limit: sessionsPageSize,
+        );
+        if (state.selectedAgent?.name != agentName) return;
+        state = state.copyWith(
+          isLoadingSessions: false,
+          sessions: paged.sessions,
+          sessionsTotal: paged.total,
+          hasMoreSessions: paged.sessions.length < paged.total,
+        );
+        return;
+      } on NotFoundException {
+        _serversWithoutPagedSessions.add(serverKey);
+      } catch (e) {
+        if (state.selectedAgent?.name != agentName) return;
+        state = state.copyWith(
+          isLoadingSessions: false,
+          errorMessage: 'Failed to load sessions: $e',
+        );
+        return;
+      }
+    }
+
     try {
       final sessions = await client.listSessions(
         agent: agentName,
         userId: userId,
       );
+      if (state.selectedAgent?.name != agentName) return;
       final sorted = [...sessions]..sort((a, b) =>
           (b.lastUpdateTime ?? 0).compareTo(a.lastUpdateTime ?? 0));
       state = state.copyWith(
         isLoadingSessions: false,
         sessions: sorted,
+        sessionsTotal: sorted.length,
+        hasMoreSessions: false,
       );
     } catch (e) {
+      if (state.selectedAgent?.name != agentName) return;
       state = state.copyWith(
         isLoadingSessions: false,
         errorMessage: 'Failed to load sessions: $e',
       );
+    }
+  }
+
+  Future<void> loadMoreSessions() async {
+    final client = _client;
+    final userId = _userId;
+    final agent = state.selectedAgent;
+    if (client == null || userId == null || agent == null) return;
+    if (!state.hasMoreSessions ||
+        state.isLoadingMoreSessions ||
+        state.isLoadingSessions) {
+      return;
+    }
+
+    final serverKey = _serverId ?? client.baseUri.toString();
+    if (_serversWithoutPagedSessions.contains(serverKey)) return;
+
+    final agentName = agent.name;
+    final offset = state.sessions.length;
+    state = state.copyWith(isLoadingMoreSessions: true);
+    try {
+      final paged = await client.listWorkroomSessions(
+        agent: agentName,
+        userId: userId,
+        query: state.sessionsQuery.isEmpty ? null : state.sessionsQuery,
+        offset: offset,
+        limit: sessionsPageSize,
+      );
+      if (state.selectedAgent?.name != agentName) return;
+      final existingIds = state.sessions.map((s) => s.id).toSet();
+      final merged = [
+        ...state.sessions,
+        for (final s in paged.sessions)
+          if (existingIds.add(s.id)) s,
+      ];
+      state = state.copyWith(
+        isLoadingMoreSessions: false,
+        sessions: merged,
+        sessionsTotal: paged.total,
+        hasMoreSessions:
+            paged.sessions.isNotEmpty && merged.length < paged.total,
+      );
+    } on NotFoundException {
+      _serversWithoutPagedSessions.add(serverKey);
+      state = state.copyWith(
+        isLoadingMoreSessions: false,
+        hasMoreSessions: false,
+      );
+    } catch (_) {
+      state = state.copyWith(isLoadingMoreSessions: false);
     }
   }
 
@@ -520,6 +419,7 @@ class ChatNotifier extends Notifier<ChatState> {
       state = state.copyWith(
         selectedSession: created,
         sessions: [created, ...state.sessions],
+        sessionsTotal: state.sessionsTotal + 1,
         sessionEvents: const [],
         messages: const [],
         pendingAttachments: const [],
@@ -564,7 +464,11 @@ class ChatNotifier extends Notifier<ChatState> {
       if (gen != _openSessionGeneration) return;
       final full = results[0] as SessionInfo;
       final ratings = results[1] as Map<String, String>;
-      final messages = _eventsToMessages(full.events, ratings: ratings);
+      final messages = eventsToMessages(
+        full.events,
+        nextId: _nextId,
+        ratings: ratings,
+      );
       String? modelFromEvents;
       for (final ev in full.events.reversed) {
         if (ev.modelVersion != null && ev.modelVersion!.isNotEmpty) {
@@ -626,7 +530,9 @@ class ChatNotifier extends Notifier<ChatState> {
             .map(ChatEvent.fromJson)
             .toList(growable: false);
         if (state.selectedSession?.id == sessionId) {
-          state = state.copyWith(messages: _eventsToMessages(refreshed));
+          state = state.copyWith(
+            messages: eventsToMessages(refreshed, nextId: _nextId),
+          );
         }
       }
     } catch (_) {
@@ -642,12 +548,12 @@ class ChatNotifier extends Notifier<ChatState> {
     final agent = state.selectedAgent;
     if (agent != null) {
       unawaited(
-      ref.read(localToolsProvider.notifier).setActiveAgent(
-            serverId: _serverId ?? 'default',
-            agentName: agent.name,
-          ),
-    );
-    await loadSessionsForAgent(agent.name);
+        ref.read(localToolsProvider.notifier).setActiveAgent(
+              serverId: _serverId ?? 'default',
+              agentName: agent.name,
+            ),
+      );
+      await loadSessionsForAgent(agent.name);
     }
   }
 
@@ -667,8 +573,10 @@ class ChatNotifier extends Notifier<ChatState> {
         userId: userId,
         sessionId: sessionId,
       );
+      final remaining = state.sessions.where((s) => s.id != sessionId).toList();
       state = state.copyWith(
-        sessions: state.sessions.where((s) => s.id != sessionId).toList(),
+        sessions: remaining,
+        sessionsTotal: state.sessionsTotal > 0 ? state.sessionsTotal - 1 : 0,
         clearSelectedSession: isSelected,
         sessionEvents: isSelected ? const [] : state.sessionEvents,
         messages: isSelected ? const [] : state.messages,
@@ -691,7 +599,6 @@ class ChatNotifier extends Notifier<ChatState> {
       return;
     }
 
-    // Optimistically update UI.
     state = state.copyWith(
       messages: [
         for (final m in state.messages)
@@ -819,7 +726,6 @@ class ChatNotifier extends Notifier<ChatState> {
       return;
     }
 
-    // Mark the inline card as decided immediately.
     state = state.copyWith(
       messages: [
         for (final m in state.messages)
@@ -935,7 +841,7 @@ class ChatNotifier extends Notifier<ChatState> {
             if (fc.name == 'adk_request_confirmation') continue;
             if (lrtIds.contains(fc.id)) continue;
             if (seenServerToolCallIds.add(fc.id)) {
-              final skillSummary = _formatSkillToolCall(fc);
+              final skillSummary = formatSkillToolCall(fc);
               state = state.copyWith(
                 messages: [
                   ...state.messages,
@@ -957,7 +863,7 @@ class ChatNotifier extends Notifier<ChatState> {
         }
 
         for (final conf in event.confirmationCalls) {
-          confirmationCardsById[conf.id] = _parseConfirmationCall(conf);
+          confirmationCardsById[conf.id] = parseConfirmationCall(conf);
         }
 
         if (event.artifactDelta.isNotEmpty) {
@@ -976,20 +882,35 @@ class ChatNotifier extends Notifier<ChatState> {
         }
 
         if (event.text.isNotEmpty) {
-          if (event.isPartial) {
-            buffer.write(event.text);
+          if (event.isOperatorEvent) {
+            state = state.copyWith(
+              messages: [
+                ...state.messages,
+                ChatMessageItem(
+                  id: event.id ?? _nextId(),
+                  role: 'operator',
+                  text: event.text,
+                  author: event.author,
+                  operatorName: event.operatorName,
+                ),
+              ],
+            );
           } else {
-            buffer
-              ..clear()
-              ..write(event.text);
+            if (event.isPartial) {
+              buffer.write(event.text);
+            } else {
+              buffer
+                ..clear()
+                ..write(event.text);
+            }
+            _updateMessage(
+              assistantMsgId,
+              text: buffer.toString(),
+              author: event.author,
+              isStreaming: true,
+              artifacts: collectedArtifacts.values.toList(growable: false),
+            );
           }
-          _updateMessage(
-            assistantMsgId,
-            text: buffer.toString(),
-            author: event.author,
-            isStreaming: true,
-            artifacts: collectedArtifacts.values.toList(growable: false),
-          );
         }
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -1057,9 +978,6 @@ class ChatNotifier extends Notifier<ChatState> {
 
     final pendingCalls = pendingCallsById.values.toList(growable: false);
 
-    // If the agent paused waiting for local client tools, request user
-    // approval, execute each tool, and resume `/run_sse` (bounded to prevent
-    // infinite retry loops by smaller models).
     if (pendingCalls.isNotEmpty) {
       if (toolRound >= _maxToolRoundsPerTurn) {
         state = state.copyWith(
@@ -1088,7 +1006,8 @@ class ChatNotifier extends Notifier<ChatState> {
         final existedBefore = result['existed_before'] == true;
         String summary;
         if (isError) {
-          summary = 'Local tool `${call.name}` blocked/error → ${result['error']}';
+          summary =
+              'Local tool `${call.name}` blocked/error → ${result['error']}';
         } else if (filePath != null && call.name == 'local_edit_file') {
           final added = (result['added_lines'] as num?)?.toInt() ?? 0;
           final removed = (result['removed_lines'] as num?)?.toInt() ?? 0;
@@ -1106,7 +1025,8 @@ class ChatNotifier extends Notifier<ChatState> {
           final code = (result['exit_code'] as num?)?.toInt() ?? 0;
           summary = 'Ran `${call.args['command'] ?? ''}` (exit $code)';
         } else {
-          summary = 'Local tool `${call.name}` returned (${result.keys.join(', ')})';
+          summary =
+              'Local tool `${call.name}` returned (${result.keys.join(', ')})';
         }
         final fnResp = FunctionResponsePart(
           id: call.id,
@@ -1161,70 +1081,40 @@ class ChatNotifier extends Notifier<ChatState> {
 
     if (generateTitleAfter) {
       try {
-        await client.generateSessionTitle(
+        final newTitle = await client.generateSessionTitle(
           agent: agentName,
           userId: userId,
           sessionId: sessionId,
         );
-        await loadSessionsForAgent(agentName);
+        if (newTitle.trim().isNotEmpty) {
+          _updateSessionTitleInPlace(sessionId, newTitle.trim());
+        } else {
+          await loadSessionsForAgent(agentName);
+        }
       } catch (_) {}
     }
   }
 
-  static String? _formatSkillToolCall(FunctionCallPart fc) {
-    final skillName = (fc.args['name'] ??
-            fc.args['skill_name'] ??
-            fc.args['skill'] ??
-            '')
-        .toString()
-        .trim();
-    if (fc.name == 'load_skill') {
-      return skillName.isNotEmpty
-          ? 'Used skill: $skillName'
-          : 'Loaded agent skill';
-    }
-    if (fc.name == 'load_skill_resource') {
-      final path =
-          (fc.args['path'] ?? fc.args['file_path'] ?? '').toString().trim();
-      final label = [
-        if (skillName.isNotEmpty) skillName,
-        if (path.isNotEmpty) path,
-      ].join('/');
-      return label.isNotEmpty
-          ? 'Read skill resource: $label'
-          : 'Read skill resource';
-    }
-    if (fc.name == 'run_skill_script') {
-      final script =
-          (fc.args['script'] ?? fc.args['path'] ?? '').toString().trim();
-      final label = [
-        if (skillName.isNotEmpty) skillName,
-        if (script.isNotEmpty) script,
-      ].join('/');
-      return label.isNotEmpty
-          ? 'Ran skill script: $label'
-          : 'Ran skill script';
-    }
-    return null;
-  }
-
-  InlineApprovalData _parseConfirmationCall(FunctionCallPart call) {
-    final orig = call.args['originalFunctionCall'] ??
-        call.args['original_function_call'];
-    String toolName = call.name;
-    Map<String, dynamic> toolArgs = call.args;
-    if (orig is Map<String, dynamic>) {
-      toolName = (orig['name'] as String?) ?? toolName;
-      final a = orig['args'];
-      if (a is Map<String, dynamic>) {
-        toolArgs = a;
-      }
-    }
-    return InlineApprovalData(
-      callId: call.id,
-      toolName: toolName,
-      toolArgs: toolArgs,
-      status: 'pending',
+  void _updateSessionTitleInPlace(String sessionId, String title) {
+    final updatedList = [
+      for (final s in state.sessions)
+        if (s.id == sessionId)
+          s.copyWith(
+            titleOverride: title,
+            state: {...s.state, '_title': title},
+          )
+        else
+          s,
+    ];
+    final current = state.selectedSession;
+    state = state.copyWith(
+      sessions: updatedList,
+      selectedSession: current?.id == sessionId
+          ? current!.copyWith(
+              titleOverride: title,
+              state: {...current.state, '_title': title},
+            )
+          : current,
     );
   }
 
@@ -1281,8 +1171,6 @@ class ChatNotifier extends Notifier<ChatState> {
       completer.complete();
     }
     if (sub != null) {
-      // Never block UI actions (Stop, Switch Session, Switch Agent) waiting
-      // for a stalled HTTP stream subscription to unwind.
       unawaited(sub.cancel().catchError((_) {}));
     }
     final hasStreamingMsg = state.messages.any((m) => m.isStreaming);
@@ -1297,131 +1185,8 @@ class ChatNotifier extends Notifier<ChatState> {
       );
     }
   }
-
-  List<ChatMessageItem> _eventsToMessages(
-    List<ChatEvent> events, {
-    Map<String, String> ratings = const {},
-  }) {
-    // Track which confirmation call IDs already received a functionResponse.
-    final resolvedConfirmations = <String, bool>{};
-    for (final event in events) {
-      for (final fr in event.functionResponses) {
-        if (fr.name == 'adk_request_confirmation') {
-          resolvedConfirmations[fr.id] = fr.response['confirmed'] == true;
-        }
-      }
-    }
-
-    final items = <ChatMessageItem>[];
-    for (final event in events) {
-      final artifacts = event.artifactDelta.entries
-          .map((e) => ArtifactRef(name: e.key, version: e.value))
-          .toList(growable: false);
-
-      if (event.text.trim().isNotEmpty || artifacts.isNotEmpty) {
-        final isUser = event.role == 'user' || event.author == 'user';
-        final msgId = event.id ?? _nextId();
-        items.add(
-          ChatMessageItem(
-            id: msgId,
-            role: isUser ? 'user' : 'model',
-            text: event.text,
-            author: event.author,
-            artifacts: artifacts,
-            rating: ratings[msgId],
-          ),
-        );
-      }
-      for (final call in event.functionCalls) {
-        if (call.name == 'adk_request_confirmation') {
-          final parsed = _parseConfirmationCall(call);
-          final decided = resolvedConfirmations[call.id];
-          items.add(
-            ChatMessageItem(
-              id: _nextId(),
-              role: 'approval',
-              text: '',
-              inlineApproval: decided == null
-                  ? parsed
-                  : parsed.copyWith(status: decided ? 'approved' : 'rejected'),
-            ),
-          );
-        } else {
-          final skillSummary = _formatSkillToolCall(call);
-          items.add(
-            ChatMessageItem(
-              id: _nextId(),
-              role: 'tool',
-              text: skillSummary ?? 'Tool call `${call.name}`(${call.args})',
-              isToolEvent: true,
-              alwaysShowToolEvent: skillSummary != null,
-            ),
-          );
-        }
-      }
-      for (final fr in event.functionResponses) {
-        if (fr.name == 'local_write_file' ||
-            fr.name == 'local_edit_file' ||
-            fr.name == 'local_read_file') {
-          final filePath = fr.response['path'];
-          if (filePath is String &&
-              filePath.isNotEmpty &&
-              !fr.response.containsKey('error')) {
-            final label = switch (fr.name) {
-              'local_edit_file' => 'Edited',
-              'local_write_file' =>
-                fr.response['existed_before'] == true ? 'Modified' : 'Created',
-              _ => 'Read',
-            };
-            items.add(
-              ChatMessageItem(
-                id: _nextId(),
-                role: 'tool',
-                text: '$label ${p.basename(filePath)}',
-                isToolEvent: true,
-                localFilePath: filePath,
-              ),
-            );
-          }
-        }
-      }
-    }
-    return items;
-  }
 }
 
 final chatProvider = NotifierProvider<ChatNotifier, ChatState>(
   ChatNotifier.new,
 );
-
-/// Picks the initial agent for a server using the naming convention:
-/// 1. Saved/current [preferredName] if still available
-/// 2. Showcase agent (`mate_desktop_showcase*`)
-/// 3. Built-in desktop assistant (`desktop_assistant*` / `desktop_root`)
-/// 4. First available agent
-AgentInfo? pickDefaultAgent(
-  List<AgentInfo> agents, {
-  String? preferredName,
-}) {
-  if (agents.isEmpty) return null;
-  if (preferredName != null && preferredName.isNotEmpty) {
-    for (final a in agents) {
-      if (a.name == preferredName) return a;
-    }
-  }
-  for (final a in agents) {
-    final lower = a.name.toLowerCase();
-    if (lower == 'mate_desktop_showcase' ||
-        lower.startsWith('mate_desktop_showcase_') ||
-        lower == 'showcase_root') {
-      return a;
-    }
-  }
-  for (final a in agents) {
-    final lower = a.name.toLowerCase();
-    if (lower.startsWith('desktop_assistant') || lower == 'desktop_root') {
-      return a;
-    }
-  }
-  return agents.first;
-}

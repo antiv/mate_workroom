@@ -19,6 +19,7 @@ class ScheduledAutomation {
     this.lastSummary,
     this.lastSessionId,
     this.lastError,
+    this.waitingApprovalTool,
   });
 
   final String id;
@@ -35,6 +36,10 @@ class ScheduledAutomation {
   final String? lastSummary;
   final String? lastSessionId;
   final String? lastError;
+  final String? waitingApprovalTool;
+
+  bool get isWaitingForApproval =>
+      waitingApprovalTool != null && waitingApprovalTool!.trim().isNotEmpty;
 
   String get scheduleLabel {
     if (scheduleType == AutomationScheduleType.daily) {
@@ -87,7 +92,9 @@ class ScheduledAutomation {
     String? lastSummary,
     String? lastSessionId,
     String? lastError,
+    String? waitingApprovalTool,
     bool clearError = false,
+    bool clearWaitingApproval = false,
   }) {
     return ScheduledAutomation(
       id: id,
@@ -104,6 +111,9 @@ class ScheduledAutomation {
       lastSummary: lastSummary ?? this.lastSummary,
       lastSessionId: lastSessionId ?? this.lastSessionId,
       lastError: clearError ? null : (lastError ?? this.lastError),
+      waitingApprovalTool: clearWaitingApproval
+          ? null
+          : (waitingApprovalTool ?? this.waitingApprovalTool),
     );
   }
 
@@ -122,6 +132,8 @@ class ScheduledAutomation {
         if (lastSummary != null) 'last_summary': lastSummary,
         if (lastSessionId != null) 'last_session_id': lastSessionId,
         if (lastError != null) 'last_error': lastError,
+        if (waitingApprovalTool != null)
+          'waiting_approval_tool': waitingApprovalTool,
       };
 
   factory ScheduledAutomation.fromJson(Map<String, dynamic> json) {
@@ -145,6 +157,7 @@ class ScheduledAutomation {
       lastSummary: json['last_summary'] as String?,
       lastSessionId: json['last_session_id'] as String?,
       lastError: json['last_error'] as String?,
+      waitingApprovalTool: json['waiting_approval_tool'] as String?,
     );
   }
 }

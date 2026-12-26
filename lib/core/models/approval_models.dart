@@ -62,6 +62,7 @@ class ApprovalRequestItem {
     this.decidedAt,
     this.resumeStatus,
     this.sessionId,
+    this.reason,
   });
 
   final int id;
@@ -76,6 +77,7 @@ class ApprovalRequestItem {
   final String? decidedAt;
   final String? resumeStatus;
   final String? sessionId;
+  final String? reason;
 
   factory ApprovalRequestItem.fromJson(Map<String, dynamic> json) {
     final rawArgs = json['tool_args'];
@@ -87,6 +89,19 @@ class ApprovalRequestItem {
         final decoded = jsonDecode(rawArgs);
         if (decoded is Map<String, dynamic>) parsedArgs = decoded;
       } catch (_) {}
+    }
+
+    String? parsedReason;
+    final rawReason = json['reason'] ?? json['rule_reason'];
+    if (rawReason is String && rawReason.trim().isNotEmpty) {
+      parsedReason = rawReason.trim();
+    } else {
+      final mateAsk = json['mate_ask'] ?? json['mateAsk'];
+      if (mateAsk is Map<String, dynamic> &&
+          mateAsk['reason'] is String &&
+          (mateAsk['reason'] as String).trim().isNotEmpty) {
+        parsedReason = (mateAsk['reason'] as String).trim();
+      }
     }
 
     return ApprovalRequestItem(
@@ -102,6 +117,7 @@ class ApprovalRequestItem {
       decidedAt: json['decided_at'] as String?,
       resumeStatus: json['resume_status'] as String?,
       sessionId: json['session_id'] as String?,
+      reason: parsedReason,
     );
   }
 }
@@ -175,23 +191,61 @@ class NotificationSessionItem {
   }
 }
 
+class NotificationHandoffItem {
+  const NotificationHandoffItem({
+    required this.id,
+    required this.agentName,
+    required this.status,
+    this.channel = '',
+    this.newMessages = 0,
+    this.startedAt,
+    this.expiresAt,
+    this.takenAt,
+  });
+
+  final int id;
+  final String agentName;
+  final String status; // 'waiting' | 'taken'
+  final String channel;
+  final int newMessages;
+  final String? startedAt;
+  final String? expiresAt;
+  final String? takenAt;
+
+  factory NotificationHandoffItem.fromJson(Map<String, dynamic> json) {
+    return NotificationHandoffItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      agentName: (json['agent_name'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'waiting',
+      channel: (json['channel'] as String?) ?? '',
+      newMessages: (json['new_messages'] as num?)?.toInt() ?? 0,
+      startedAt: json['started_at'] as String?,
+      expiresAt: json['expires_at'] as String?,
+      takenAt: json['taken_at'] as String?,
+    );
+  }
+}
+
 class ClientNotificationsResponse {
   const ClientNotificationsResponse({
     required this.nextSince,
     required this.approvals,
     required this.decisions,
     required this.sessions,
+    this.handoffs = const [],
   });
 
   final String nextSince;
   final List<ApprovalRequestItem> approvals;
   final List<ApprovalRequestItem> decisions;
   final List<NotificationSessionItem> sessions;
+  final List<NotificationHandoffItem> handoffs;
 
   factory ClientNotificationsResponse.fromJson(Map<String, dynamic> json) {
     final rawApprovals = json['approvals'];
     final rawDecisions = json['decisions'];
     final rawSessions = json['sessions'];
+    final rawHandoffs = json['handoffs'];
     return ClientNotificationsResponse(
       nextSince: (json['next_since'] as String?) ?? '',
       approvals: rawApprovals is List
@@ -212,6 +266,29 @@ class ClientNotificationsResponse {
               .map(NotificationSessionItem.fromJson)
               .toList(growable: false)
           : const [],
+      handoffs: rawHandoffs is List
+          ? rawHandoffs
+              .whereType<Map<String, dynamic>>()
+              .map(NotificationHandoffItem.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
+}
+
+/// Event yielded by `GET /api/client/notifications/stream`.
+sealed class NotificationStreamEvent {
+  const NotificationStreamEvent();
+}
+
+class NotificationsBatchEvent extends NotificationStreamEvent {
+  const NotificationsBatchEvent(this.payload);
+
+  final ClientNotificationsResponse payload;
+}
+
+class NotificationsStreamEndEvent extends NotificationStreamEvent {
+  const NotificationsStreamEndEvent(this.nextSince);
+
+  final String nextSince;
 }

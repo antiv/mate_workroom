@@ -4,9 +4,17 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/chat_models.dart';
+import '../chat/chat_event_parser.dart';
 import '../local_tools/local_tools_provider.dart';
 import '../servers/server_providers.dart';
 import 'automation_models.dart';
+
+typedef AutomationNotifyCallback = Future<void> Function({
+  required int id,
+  required String title,
+  required String body,
+  String? payload,
+});
 
 class AutomationsState {
   const AutomationsState({
@@ -31,6 +39,9 @@ class AutomationsState {
 }
 
 class AutomationsNotifier extends Notifier<AutomationsState> {
+  AutomationsNotifier({this.onNotify});
+
+  final AutomationNotifyCallback? onNotify;
   Timer? _ticker;
   final _notifications = FlutterLocalNotificationsPlugin();
   bool _notifReady = false;
@@ -59,10 +70,36 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
     try {
       const initSettings = InitializationSettings(
         macOS: DarwinInitializationSettings(),
-        linux: LinuxInitializationSettings(defaultActionName: 'Open MATE Workroom'),
+        linux:
+            LinuxInitializationSettings(defaultActionName: 'Open MATE Workroom'),
       );
       await _notifications.initialize(settings: initSettings);
       _notifReady = true;
+    } catch (_) {}
+  }
+
+  Future<void> _showNotification({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    if (onNotify != null) {
+      await onNotify!(id: id, title: title, body: body, payload: payload);
+      return;
+    }
+    await _ensureNotifications();
+    try {
+      await _notifications.show(
+        id: id,
+        title: title,
+        body: body,
+        payload: payload,
+        notificationDetails: const NotificationDetails(
+          macOS: DarwinNotificationDetails(),
+          linux: LinuxNotificationDetails(),
+        ),
+      );
     } catch (_) {}
   }
 
@@ -147,6 +184,7 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
           : const <ClientToolDeclaration>[];
 
       final buffer = StringBuffer();
+      String? waitingApprovalTool;
       var parts = <Map<String, dynamic>>[
         {'text': item.prompt},
       ];
@@ -167,6 +205,10 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
               buffer.write(event.text);
             }
           }
+          for (final conf in event.confirmationCalls) {
+            final parsed = parseConfirmationCall(conf);
+            waitingApprovalTool ??= parsed.toolName;
+          }
           for (final fc in event.functionCalls) {
             if (fc.name != 'adk_request_confirmation' &&
                 event.longRunningToolIds.contains(fc.id)) {
@@ -175,6 +217,7 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
           }
         }
 
+        if (waitingApprovalTool != null) break;
         if (pendingCalls.isEmpty) break;
         final responses = <Map<String, dynamic>>[];
         for (final call in pendingCalls.values) {
@@ -207,10 +250,13 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
             .catchError((_) => item.name),
       );
 
+      final isWaitingApproval = waitingApprovalTool != null;
       final summary = buffer.toString().trim();
-      final shortSummary = summary.length > 240
-          ? '${summary.substring(0, 240)}…'
-          : (summary.isEmpty ? 'Completed.' : summary);
+      final shortSummary = isWaitingApproval
+          ? 'Waiting for approval: $waitingApprovalTool'
+          : (summary.length > 240
+              ? '${summary.substring(0, 240)}…'
+              : (summary.isEmpty ? 'Completed.' : summary));
 
       final updated = [
         for (final a in state.items)
@@ -219,6 +265,8 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
               lastRunAt: startedAt,
               lastSummary: shortSummary,
               lastSessionId: session.id,
+              waitingApprovalTool: waitingApprovalTool,
+              clearWaitingApproval: !isWaitingApproval,
               clearError: true,
             )
           else
@@ -226,19 +274,15 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
       ];
       await _persist(updated);
 
-      if (item.notifyOnComplete) {
-        await _ensureNotifications();
-        try {
-          await _notifications.show(
-            id: id.hashCode & 0x7fffffff,
-            title: 'MATE Automation · ${item.name}',
-            body: shortSummary.replaceAll('\n', ' '),
-            notificationDetails: const NotificationDetails(
-              macOS: DarwinNotificationDetails(),
-              linux: LinuxNotificationDetails(),
-            ),
-          );
-        } catch (_) {}
+      if (item.notifyOnComplete || isWaitingApproval) {
+        await _showNotification(
+          id: id.hashCode & 0x7fffffff,
+          title: isWaitingApproval
+              ? 'MATE Automation · Waiting for approval (${item.name})'
+              : 'MATE Automation · ${item.name}',
+          body: shortSummary.replaceAll('\n', ' '),
+          payload: '${item.agentName}::${session.id}',
+        );
       }
     } catch (e) {
       final updated = [
@@ -247,6 +291,7 @@ class AutomationsNotifier extends Notifier<AutomationsState> {
             a.copyWith(
               lastRunAt: startedAt,
               lastError: e.toString(),
+              clearWaitingApproval: true,
             )
           else
             a,

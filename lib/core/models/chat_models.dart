@@ -91,6 +91,7 @@ class SessionInfo {
     required this.state,
     required this.events,
     this.lastUpdateTime,
+    this.titleOverride,
   });
 
   final String id;
@@ -99,8 +100,12 @@ class SessionInfo {
   final Map<String, dynamic> state;
   final List<ChatEvent> events;
   final double? lastUpdateTime;
+  final String? titleOverride;
 
   String get title {
+    if (titleOverride != null && titleOverride!.trim().isNotEmpty) {
+      return titleOverride!.trim();
+    }
     final t = state['_title'];
     if (t is String && t.trim().isNotEmpty) {
       return t.trim();
@@ -108,9 +113,35 @@ class SessionInfo {
     return id.length > 8 ? 'Session ${id.substring(0, 8)}' : 'Session $id';
   }
 
+  SessionInfo copyWith({
+    String? titleOverride,
+    Map<String, dynamic>? state,
+    List<ChatEvent>? events,
+    double? lastUpdateTime,
+  }) {
+    return SessionInfo(
+      id: id,
+      appName: appName,
+      userId: userId,
+      state: state ?? this.state,
+      events: events ?? this.events,
+      lastUpdateTime: lastUpdateTime ?? this.lastUpdateTime,
+      titleOverride: titleOverride ?? this.titleOverride,
+    );
+  }
+
   factory SessionInfo.fromJson(Map<String, dynamic> json) {
     final rawEvents = json['events'];
     final rawState = json['state'];
+    final rawTitle = json['title'] as String?;
+    double? updatedEpoch = (json['lastUpdateTime'] as num?)?.toDouble() ??
+        (json['last_update_time'] as num?)?.toDouble();
+    if (updatedEpoch == null && json['updated_at'] is String) {
+      final parsed = DateTime.tryParse(json['updated_at'] as String);
+      if (parsed != null) {
+        updatedEpoch = parsed.millisecondsSinceEpoch / 1000.0;
+      }
+    }
     return SessionInfo(
       id: (json['id'] as String?) ?? '',
       appName: (json['appName'] as String?) ?? (json['app_name'] as String?) ?? '',
@@ -122,8 +153,46 @@ class SessionInfo {
               .map(ChatEvent.fromJson)
               .toList(growable: false)
           : const [],
-      lastUpdateTime: (json['lastUpdateTime'] as num?)?.toDouble() ??
-          (json['last_update_time'] as num?)?.toDouble(),
+      lastUpdateTime: updatedEpoch,
+      titleOverride:
+          (rawTitle != null && rawTitle.trim().isNotEmpty) ? rawTitle.trim() : null,
+    );
+  }
+}
+
+class PagedSessionsResponse {
+  const PagedSessionsResponse({
+    required this.sessions,
+    required this.total,
+  });
+
+  final List<SessionInfo> sessions;
+  final int total;
+
+  factory PagedSessionsResponse.fromJson(
+    Map<String, dynamic> json, {
+    String agentName = '',
+    String userId = '',
+  }) {
+    final rawList = json['sessions'];
+    final items = rawList is List
+        ? rawList.whereType<Map<String, dynamic>>().map((item) {
+            final s = SessionInfo.fromJson(item);
+            if (s.appName.isNotEmpty || agentName.isEmpty) return s;
+            return SessionInfo(
+              id: s.id,
+              appName: agentName,
+              userId: s.userId.isNotEmpty ? s.userId : userId,
+              state: s.state,
+              events: s.events,
+              lastUpdateTime: s.lastUpdateTime,
+              titleOverride: s.titleOverride,
+            );
+          }).toList(growable: false)
+        : const <SessionInfo>[];
+    return PagedSessionsResponse(
+      sessions: items,
+      total: (json['total'] as num?)?.toInt() ?? items.length,
     );
   }
 }
@@ -300,6 +369,7 @@ class ChatEvent {
     this.compaction,
     this.modelVersion,
     this.errorMessage,
+    this.customMetadata = const {},
     this.raw = const {},
   });
 
@@ -321,7 +391,16 @@ class ChatEvent {
   final EventCompactionData? compaction;
   final String? modelVersion;
   final String? errorMessage;
+  final Map<String, dynamic> customMetadata;
   final Map<String, dynamic> raw;
+
+  bool get isOperatorEvent => author == 'operator';
+
+  String? get operatorName {
+    final v = customMetadata['mate_operator'] ?? customMetadata['mateOperator'];
+    if (v is String && v.trim().isNotEmpty) return v.trim();
+    return null;
+  }
 
   List<FunctionCallPart> get pendingClientToolCalls {
     if (longRunningToolIds.isEmpty || functionCalls.isEmpty) {
@@ -424,6 +503,10 @@ class ChatEvent {
     final timestamp = (json['timestamp'] as num?)?.toDouble();
 
     final err = json['errorMessage'] ?? json['error_message'] ?? json['error'];
+    final rawMeta = json['customMetadata'] ?? json['custom_metadata'];
+    final customMetadata = rawMeta is Map<String, dynamic>
+        ? rawMeta
+        : const <String, dynamic>{};
 
     return ChatEvent(
       id: json['id'] as String?,
@@ -444,6 +527,7 @@ class ChatEvent {
       compaction: compaction,
       modelVersion: modelVersion,
       errorMessage: err is String ? err : null,
+      customMetadata: customMetadata,
       raw: json,
     );
   }
